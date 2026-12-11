@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 const UPDATE_URL = "https://raw.githubusercontent.com/kosoldrich-hash/Movie-app/main/Nove-filmy-na-streamu.js";
 const UPDATE_EVERY_HOURS = 6;
 
@@ -642,11 +642,21 @@ addEventListener("scroll",check,{passive:true});
 </script></body></html>`;
 
 async function runApp() {
-  console.log("Start aplikace v" + VERSION);
+  console.log("1) Start aplikace v" + VERSION);
   const wv = new WebView();
-  await wv.loadHTML(HTML.replace("__VERSION__", VERSION));
   let open = true;
-  const presented = wv.present(true).then(() => { open = false; });
+  // nejdřív ukázat okno, pak do něj nahrát stránku
+  const presented = wv.present(true).then(() => { open = false; console.log("Okno zavřeno"); });
+  console.log("2) Okno zobrazeno, nahrávám stránku (" + HTML.length + " znaků)");
+  await Promise.race([
+    wv.loadHTML(HTML.replace("__VERSION__", VERSION)),
+    new Promise((res) => Timer.schedule(8000, false, () => { console.warn("loadHTML trvá přes 8 s"); res(); })),
+  ]);
+  console.log("3) Stránka nahraná");
+  try {
+    const ok = await wv.evaluateJavaScript("typeof receive");
+    console.log("4) JS stránky: receive = " + ok);
+  } catch (e) { console.error("4) JS stránky nefunguje: " + e); }
   // aktualizace na pozadí, aplikace se ukáže hned
   selfUpdate(true).then((upd) => {
     if (upd) wv.evaluateJavaScript(`notice(${JSON.stringify("Nainstalována nová verze " + upd + ". Zavři a spusť znovu.")})`).catch(() => {});
@@ -654,7 +664,9 @@ async function runApp() {
 
   async function sendWeek(offset) {
     try {
+      console.log(`5) Načítám týden ${offset}…`);
       const wk = await getWeek(offset);
+      console.log(`6) Týden ${offset}: ${wk.groups.reduce((n, g) => n + g.items.length, 0)} filmů, chyby: ${wk.errors.length}` + (wk.errors.length ? " – " + wk.errors[0] : ""));
       await wv.evaluateJavaScript(`receive(${JSON.stringify(wk)})`);
     } catch (e) {
       console.error(e);
