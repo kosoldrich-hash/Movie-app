@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.1.3";
+const VERSION = "1.1.4";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -431,7 +431,7 @@ async function buildWidget() {
     const logo = await loadImg((it.movie.icons || {})[it.service]);
     if (logo) {
       const li = row.addImage(logo);
-      li.imageSize = new Size(16, 16); li.cornerRadius = 4;
+      li.imageSize = new Size(14, 14); li.cornerRadius = 3;
       row.addSpacer(4);
     }
     const s = row.addText(`${logo ? "" : it.service + " "}${flagsFor(it.movie)}`);
@@ -481,7 +481,7 @@ async function buildWidget() {
       const logo = logos[i];
       if (logo) {
         const li = cap.addImage(logo);
-        li.imageSize = new Size(12, 12); li.cornerRadius = 3;
+        li.imageSize = new Size(10, 10); li.cornerRadius = 3;
         cap.addSpacer(3);
       }
       const s = cap.addText(logo ? flagsFor(it.movie) : `${flagsFor(it.movie)} ${it.service}`);
@@ -521,14 +521,14 @@ h1{font-size:22px;margin:0 0 8px}
 .search{width:100%;margin:0 0 8px;padding:9px 12px;border-radius:10px;border:1px solid #2a2735;background:var(--card);color:#fff;font-size:16px;outline:none}
 .search:focus{border-color:var(--acc)}
 #results{padding:4px 14px}
-.logo{width:22px;height:22px;border-radius:5px;object-fit:cover;vertical-align:middle;margin-right:3px;background:#2a2735}
-.lbadge{display:inline-block;vertical-align:middle;font-size:10px;font-weight:700;background:#2a2735;color:#ddd;border-radius:5px;padding:4px 5px;margin-right:3px;max-width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.logo{width:16px;height:16px;border-radius:4px;object-fit:contain;vertical-align:middle;margin-right:2px;flex:none}
+.lbadge{display:inline-block;vertical-align:middle;font-size:9px;font-weight:700;background:#2a2735;color:#ddd;border-radius:4px;padding:2px 4px;margin-right:2px;max-width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .avl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:6px}
 .avl .g{display:flex;align-items:center;gap:2px}
-.avl .f{font-size:15px;margin-right:3px}
-.svc .logo{width:20px;height:20px;margin-right:6px}
+.avl .f{font-size:13px;margin-right:2px}
+.svc .logo{width:16px;height:16px;margin-right:5px}
 #modal .av .s{display:inline-flex;align-items:center;margin:3px 10px 3px 0}
-#modal .av .s .logo{width:26px;height:26px;margin-right:6px}
+#modal .av .s .logo{width:18px;height:18px;margin-right:5px}
 .spin{width:22px;height:22px;border:3px solid #333;border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;margin:10px auto}
 @keyframes s{to{transform:rotate(360deg)}}
 #modal{position:fixed;inset:0;background:var(--bg);z-index:20;overflow-y:auto;display:none}
