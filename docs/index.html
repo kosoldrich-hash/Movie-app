@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html lang="cs"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Movie Night – instalace</title>
+<title>Movie Night – install</title>
 <link rel="apple-touch-icon" href="ikona.png">
 <style>
 :root{--y:#FFD600;--bg:#121018;--card:#1d1a26;--mut:#a29fb0}
@@ -19,34 +19,34 @@ h1{margin:0;font-size:26px}.sub{color:var(--mut);font-size:14px;margin-top:4px}
 .ok{color:#7ee08a;font-size:14px;margin-top:8px;display:none}
 ul{padding-left:20px;margin:6px 0}code{background:#2c2838;padding:1px 5px;border-radius:5px;font-size:13px}
 </style></head><body><div class="wrap">
-<div class="hero"><img src="ikona.png" alt=""><div><h1>Movie Night</h1><div class="sub">Nové filmy na streamu v 🇨🇿 Česku a 🇵🇱 Polsku + Criterion Channel 🇺🇸. Aplikace a widget pro iPhone.</div></div></div>
+<div class="hero"><img src="ikona.png" alt=""><div><h1>Movie Night</h1><div class="sub">New movies on streaming services in 🇨🇿 Czechia and 🇵🇱 Poland + Criterion Channel 🇺🇸. App and widget for iPhone.</div></div></div>
 
-<div class="step"><h2><span class="num">1</span>Nainstaluj Scriptable</h2>
-<div class="mut">Zdarma z App Store. Movie Night v něm běží. Pokud už ho máš, pokračuj krokem 2.</div>
-<a class="btn" href="https://apps.apple.com/app/scriptable/id1405459188">Stáhnout Scriptable z App Store</a></div>
+<div class="step"><h2><span class="num">1</span>Install Scriptable</h2>
+<div class="mut">Free on the App Store. Movie Night runs inside it. Already have it? Skip to step 2.</div>
+<a class="btn" href="https://apps.apple.com/app/scriptable/id1405459188">Get Scriptable on the App Store</a></div>
 
-<div class="step"><h2><span class="num">2</span>Zkopíruj instalátor</h2>
-<div class="mut">Krátký kód, který stáhne aplikaci a bude ji automaticky aktualizovat.</div>
-<button class="btn" id="copy">📋 Zkopírovat instalátor</button>
-<div class="ok" id="okmsg">✓ Zkopírováno, pokračuj krokem 3.</div></div>
+<div class="step"><h2><span class="num">2</span>Copy the installer</h2>
+<div class="mut">A short script that downloads the app and keeps it updated automatically.</div>
+<button class="btn" id="copy">📋 Copy installer</button>
+<div class="ok" id="okmsg">✓ Copied. Continue with step 3.</div></div>
 
-<div class="step"><h2><span class="num">3</span>Vlož a spusť</h2>
-<ul class="mut"><li>Klepni na tlačítko níže, otevře se nový prázdný skript ve Scriptable.</li>
-<li>Podrž prst v editoru a dej <b>Vložit</b>.</li>
-<li>Klepni na <b>▶</b> vpravo dole. Hláška potvrdí instalaci.</li></ul>
-<a class="btn" href="scriptable:///add">Otevřít Scriptable – nový skript</a>
-<div class="mut" style="margin-top:10px">V seznamu skriptů se objeví <b>Movie Night</b>. Spusť ho. Instalační skript pak můžeš smazat.</div></div>
+<div class="step"><h2><span class="num">3</span>Paste and run</h2>
+<ul class="mut"><li>Tap the button below to open a new empty script in Scriptable.</li>
+<li>Long-press in the editor and tap <b>Paste</b>.</li>
+<li>Tap <b>▶</b> in the bottom right. An alert confirms the install.</li></ul>
+<a class="btn" href="scriptable:///add">Open Scriptable – new script</a>
+<div class="mut" style="margin-top:10px"><b>Movie Night</b> appears in your script list. Run it. You can delete the installer script afterwards.</div></div>
 
-<div class="step"><h2><span class="num">★</span>Tipy</h2>
+<div class="step"><h2><span class="num">★</span>Tips</h2>
 <ul class="mut">
-<li><b>Widget:</b> podrž prst na ploše → + → Scriptable → vyber widget, pak ho podrž → Upravit → Script: Movie Night. Aplikaci jednou otevři, ať se načtou data.</li>
-<li><b>Moje služby:</b> v aplikaci vpravo nahoře ⚙️ vyber, které služby používáš.</li>
-<li><b>Ikona na ploše:</b> Zkratky → + → akce Scriptable „Run Script“ → Movie Night, zapni „Otevřít při spuštění“ → Přidat na plochu. <a href="ikona.png" style="color:var(--y)">Ikona ke stažení</a>.</li>
-<li>Aktualizace se stahují samy.</li></ul>
-<a class="btn sec" href="Movie-Night.scriptable">Alternativa: stáhnout skript jako soubor (.scriptable)</a></div>
+<li><b>Widget:</b> long-press the Home Screen → + → Scriptable → add a widget, then long-press it → Edit Widget → Script: Movie Night. Open the app once so it loads the data.</li>
+<li><b>My services:</b> tap ⚙️ in the top right of the app to pick the services you use.</li>
+<li><b>Home Screen icon:</b> Shortcuts → + → Scriptable action “Run Script” → Movie Night, turn on “Open When Run” → Add to Home Screen. <a href="ikona.png" style="color:var(--y)">Download the icon</a>.</li>
+<li>Updates install automatically.</li></ul>
+<a class="btn sec" href="Movie-Night.scriptable">Alternative: download the script as a file (.scriptable)</a></div>
 </div>
 <script>
-const CODE="// Instalátor „Movie Night“ pro Scriptable – vlož, spusť, hotovo.\nconst r = new Request(\"https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main\");\nr.headers = { Accept: \"application/vnd.github.raw\", \"User-Agent\": \"Scriptable\" };\nconst code = await r.loadString();\nlet fm = FileManager.iCloud();\ntry { fm.documentsDirectory(); } catch (e) { fm = FileManager.local(); }\nfm.writeString(fm.joinPath(fm.documentsDirectory(), \"Movie Night.js\"), code);\nconst v = (code.match(/const VERSION = \"([0-9.]+)\"/) || [])[1] || \"?\";\nconst a = new Alert();\na.title = \"Hotovo\";\na.message = \"Skript „Movie Night“ verze \" + v + \" je nainstalovaný.\";\na.addAction(\"OK\");\nawait a.present();\n";
+const CODE="// Movie Night installer for Scriptable – paste, run, done.\nconst r = new Request(\"https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main\");\nr.headers = { Accept: \"application/vnd.github.raw\", \"User-Agent\": \"Scriptable\" };\nconst code = await r.loadString();\nlet fm = FileManager.iCloud();\ntry { fm.documentsDirectory(); } catch (e) { fm = FileManager.local(); }\nfm.writeString(fm.joinPath(fm.documentsDirectory(), \"Movie Night.js\"), code);\nconst v = (code.match(/const VERSION = \"([0-9.]+)\"/) || [])[1] || \"?\";\nconst a = new Alert();\na.title = \"Done\";\na.message = \"Movie Night version \" + v + \" is installed. Find it in your script list.\";\na.addAction(\"OK\");\nawait a.present();\n";
 document.getElementById("copy").addEventListener("click",async()=>{
   try{await navigator.clipboard.writeText(CODE)}catch(e){const t=document.createElement("textarea");t.value=CODE;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}
   document.getElementById("okmsg").style.display="block"});
