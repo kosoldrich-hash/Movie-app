@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.5.0";
+const VERSION = "1.5.1";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -832,7 +832,7 @@ h1{font-size:22px;margin:0 0 8px}
 <header><button id="setbtn" class="gear">⚙️ Moje služby</button><h1>🎬 Nové filmy na streamu <small style="font-size:11px;color:#9a96a8;font-weight:400">v__VERSION__</small></h1>
 <div id="notice" class="err" style="display:none;padding:4px 0 8px;color:#b28cff"></div>
 <input id="q" class="search" type="search" placeholder="🔍 Hledat film – je na streamu?" autocomplete="off" autocorrect="off">
-<div class="chips" id="regions"></div><div class="chips" id="services"></div></header>
+<div class="chips" id="modes"></div><div class="chips" id="regions"></div><div class="chips" id="services"></div></header>
 <div id="results" style="display:none"></div><div id="list"></div><div id="status" class="status"><div class="spin"></div>Načítám…</div><div id="sentinel"></div>
 <div id="settings"><h3>Moje streamovací služby</h3>
 <div class="meta">Zaškrtni služby, které používáš. Aplikace i widget pak ukazují jen je. Volba se uloží.</div>
@@ -868,7 +868,12 @@ function okRegion(it){
   if(fRegion.has("CRC")&&it.service==="Criterion Channel")return true;
   return it.service!=="Criterion Channel"&&it.regions.some(r=>fRegion.has(r))}
 function okItem(it){return (it.vod?SHOW_VOD:SHOW_STREAM)&&okRegion(it)&&okSvc(it.service)&&(!fService.size||fService.has(it.service))}
-function chips(){
+function modeChips(){const M=[["S","📺 Stream",SHOW_STREAM],["V","💲 Video on demand",SHOW_VOD]];
+  document.getElementById("modes").innerHTML=M.map(([k,l,on])=>'<div class="chip'+(on?' on':'')+'" onclick="setMode(\\''+k+'\\')">'+(on?'☑︎ ':'☐ ')+l+'</div>').join("")}
+function setMode(k){if(k==="S")SHOW_STREAM=!SHOW_STREAM;else SHOW_VOD=!SHOW_VOD;modeChips();
+  send({type:"mode",showStream:SHOW_STREAM,showVod:SHOW_VOD});
+  if(searching())renderSearch();else resetWeeks()}
+function chips(){modeChips();
   const R=[["ALL","Vše"],["CZ","🇨🇿 Česko"],["PL","🇵🇱 Polsko"],["CRC","🇺🇸 Criterion"]];
   document.getElementById("regions").innerHTML=R.map(([k,l])=>'<div class="chip'+((k==="ALL"?!fRegion.size:fRegion.has(k))?' on':'')+'" onclick="setR(\\''+k+'\\')">'+(k==="ALL"?'':(fRegion.has(k)?'☑︎ ':'☐ '))+l+'</div>').join("");
   const cnt={};for(const w of weeks)for(const g of w.groups)for(const it of g.items)if((it.vod?SHOW_VOD:SHOW_STREAM)&&okRegion(it)&&okSvc(it.service))cnt[g.service]=(cnt[g.service]||0)+1;
@@ -1026,6 +1031,15 @@ async function runApp() {
     if (msg.type === "more") await sendWeek(msg.offset);
     else if (msg.type === "open") Safari.open(msg.url);
     else if (msg.type === "savePrefs") savePrefs({ ...loadPrefs(), services: msg.services });
+    else if (msg.type === "mode") {
+      const p = { ...loadPrefs(), showStream: !!msg.showStream, showVod: !!msg.showVod };
+      // první zapnutí VOD: vybrat všechny půjčovny, pokud má uživatel vlastní výběr služeb
+      if (p.showVod && p.services && !p.services.some((n) => STORE_RE.test(n))) p.services = p.services.concat(["Amazon Video", "Apple TV", "Google Play Movies", "Rakuten TV"]);
+      savePrefs(p);
+      await wv.evaluateJavaScript(`setPrefs(${JSON.stringify(p)});resetWeeks()`);
+      appWeeks.length = 0;
+      await sendWeek(0);
+    }
     else if (msg.type === "settings") {
       const p = await showServicesWindow(msg.seen, msg.icons);
       await wv.evaluateJavaScript(`setPrefs(${JSON.stringify(p)});resetWeeks()`);
