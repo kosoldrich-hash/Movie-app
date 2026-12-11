@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.2.0";
+const VERSION = "1.2.1";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -196,6 +196,81 @@ async function fetchPackages() {
   }
   if (out.CZ.length || out.PL.length) cacheSet("packages-v1", out);
   return out;
+}
+
+// Samostatné okno „Moje služby“ (nativní seznam se zaškrtávacími řádky)
+async function showServicesWindow(seen, icons) {
+  seen = seen || { CZ: [], PL: [], US: [] };
+  icons = icons || {};
+  let pk = { CZ: [], PL: [], US: [] };
+  try { pk = await fetchPackages(); } catch (e) {}
+  for (const r in pk) for (const x of pk[r]) if (x.icon && !icons[x.name]) icons[x.name] = x.icon;
+  const prefs = loadPrefs();
+  const all = new Set();
+  const lists = {};
+  for (const r of ["CZ", "PL", "US"]) {
+    const main = [...new Set(seen[r] || [])].sort((a, b) => a.localeCompare(b));
+    const other = (pk[r] || []).map((x) => x.name).filter((n) => !main.includes(n)).sort((a, b) => a.localeCompare(b));
+    lists[r] = { main, other };
+    main.concat(other).forEach((n) => all.add(n));
+  }
+  (prefs.services || []).forEach((n) => all.add(n));
+  let sel = prefs.services ? new Set(prefs.services) : new Set(all);
+
+  const t = new UITable();
+  t.showSeparators = true;
+  const build = () => {
+    t.removeAllRows();
+    const h = new UITableRow();
+    h.isHeader = true; h.height = 60;
+    const hc = h.addText("Moje streamovací služby", `Vybráno ${sel.size} z ${all.size}. Klepnutím zaškrtneš/odškrtneš, pak zavři okno (Hotovo).`);
+    hc.titleFont = Font.boldSystemFont(18); hc.subtitleFont = Font.systemFont(12);
+    t.addRow(h);
+    const btns = new UITableRow();
+    const b1 = btns.addButton("✅ Vybrat vše"); b1.onTap = () => { sel = new Set(all); build(); };
+    const b2 = btns.addButton("⬜️ Zrušit vše"); b2.onTap = () => { sel = new Set(); build(); };
+    t.addRow(btns);
+    const names = { CZ: "🇨🇿 Česko", PL: "🇵🇱 Polsko", US: "🇺🇸 USA" };
+    for (const r of ["CZ", "PL", "US"]) {
+      const { main, other } = lists[r];
+      if (!main.length && !other.length) continue;
+      const sec = new UITableRow();
+      sec.isHeader = true;
+      sec.addText(names[r]).titleFont = Font.boldSystemFont(15);
+      t.addRow(sec);
+      const addRow = (n) => {
+        const row = new UITableRow();
+        row.height = 44;
+        row.dismissOnSelect = false;
+        const chk = row.addText(sel.has(n) ? "☑️" : "⬜️");
+        chk.widthWeight = 10;
+        if (icons[n]) {
+          const im = row.addImageAtURL(icons[n]);
+          im.widthWeight = 10;
+        } else {
+          row.addText("").widthWeight = 10;
+        }
+        const tx = row.addText(n);
+        tx.widthWeight = 80;
+        row.onSelect = () => { if (sel.has(n)) sel.delete(n); else sel.add(n); build(); };
+        t.addRow(row);
+      };
+      main.forEach(addRow);
+      if (other.length) {
+        const sub = new UITableRow();
+        sub.addText("Další služby v této zemi").titleColor = Color.gray();
+        sub.height = 34;
+        t.addRow(sub);
+        other.forEach(addRow);
+      }
+    }
+    t.reload();
+  };
+  build();
+  await t.present(false);
+  const services = sel.size && sel.size < all.size ? [...sel] : null;
+  savePrefs({ services });
+  return { services };
 }
 
 // ---------- Vyhledávání ----------
@@ -615,7 +690,7 @@ function logo(n,cls){const u=ICONS[n];return u?'<img class="logo'+(cls?' '+cls:'
 function availRow(m,only){let h="";for(const r of (only?[only]:["CZ","PL","US"])){const l=A(m,r);if(!l.length)continue;
   h+='<span class="g"><span class="f">'+FLAGS[r]+'</span>'+l.slice(0,5).map(n=>logo(n)).join("")+(l.length>5?'<span class="meta">+'+(l.length-5)+'</span>':'')+'</span>'}
   return h?'<div class="avl">'+h+'</div>':''}
-const weeks=[];let loading=true,done=false,fRegion="ALL",fService="ALL";const movies={};
+const weeks=[];let loading=true,done=false,fRegion="ALL";let fService=new Set();const movies={};
 let __q=[],__w=null;
 function send(m){const s=JSON.stringify(m);if(__w){const w=__w;__w=null;w(s)}else __q.push(s)}
 window.__next=function(cb){if(__q.length)cb(__q.shift());else __w=cb};
@@ -625,15 +700,15 @@ function flags(m){let s="";if(A(m,"CZ").length)s+=FLAGS.CZ;if(A(m,"PL").length)s
 function okRegion(it){
   if(fRegion==="CRC"&&it.service!=="Criterion Channel")return false;
   if((fRegion==="CZ"||fRegion==="PL")&&!it.regions.includes(fRegion))return false;return true}
-function okItem(it){return okRegion(it)&&okSvc(it.service)&&(fService==="ALL"||it.service===fService)}
+function okItem(it){return okRegion(it)&&okSvc(it.service)&&(!fService.size||fService.has(it.service))}
 function chips(){
   const R=[["ALL","Vše"],["CZ","🇨🇿 Česko"],["PL","🇵🇱 Polsko"],["CRC","🇺🇸 Criterion"]];
   document.getElementById("regions").innerHTML=R.map(([k,l])=>'<div class="chip'+(fRegion===k?' on':'')+'" onclick="setR(\\''+k+'\\')">'+l+'</div>').join("");
   const cnt={};for(const w of weeks)for(const g of w.groups)for(const it of g.items)if(okRegion(it)&&okSvc(it.service))cnt[g.service]=(cnt[g.service]||0)+1;
   const svcs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
-  document.getElementById("services").innerHTML=['<div class="chip'+(fService==="ALL"?' on':'')+'" onclick="setS(\\'ALL\\')">Všechny služby</div>'].concat(svcs.map(s=>'<div class="chip'+(fService===s?' on':'')+'" onclick="setS('+esc(JSON.stringify(s)).replace(/"/g,"&quot;")+')">'+esc(s)+' <span style="opacity:.6">'+cnt[s]+'</span></div>')).join("")}
-function setR(k){fRegion=k;fService="ALL";render();renderSearch()}
-function setS(s){fService=s;render()}
+  document.getElementById("services").innerHTML=['<div class="chip'+(!fService.size?' on':'')+'" onclick="setS(\\'ALL\\')">Všechny služby</div>'].concat(svcs.map(s=>'<div class="chip'+(fService.has(s)?' on':'')+'" onclick="setS('+esc(JSON.stringify(s)).replace(/"/g,"&quot;")+')">'+(fService.has(s)?'☑︎ ':'☐ ')+(ICONS[s]?logo(s):'')+esc(s)+' <span style="opacity:.6">'+cnt[s]+'</span></div>')).join("")}
+function setR(k){fRegion=k;fService=new Set();render();renderSearch()}
+function setS(s){if(s==="ALL")fService=new Set();else if(fService.has(s))fService.delete(s);else fService.add(s);render()}
 function render(){
   chips();let h="";
   for(const w of weeks){
@@ -711,12 +786,12 @@ function renderSettings(){if(document.getElementById("settings").style.display!=
     if(other.length)h+='<div class="sub">Další služby v této zemi</div>'+other.map(row).join("")}
   if(!PK)h+='<div class="status"><div class="spin"></div>Načítám seznam služeb…</div>';
   document.getElementById("slist").innerHTML=h}
-document.getElementById("setbtn").addEventListener("click",()=>{draft=SEL?new Set(SEL):null;document.getElementById("settings").style.display="block";document.body.style.overflow="hidden";renderSettings();if(!PK)send({type:"packages"})});
+document.getElementById("setbtn").addEventListener("click",()=>{const seen=seenNames(),o={};for(const r in seen)o[r]=[...seen[r]];send({type:"settings",seen:o,icons:ICONS})});
 document.getElementById("slist").addEventListener("change",e=>{const n=e.target.dataset.n;if(n==null)return;if(!draft)draft=new Set(allNames());if(e.target.checked)draft.add(n);else draft.delete(n);renderSettings()});
 document.getElementById("sall").addEventListener("click",()=>{draft=null;renderSettings()});
 document.getElementById("snone").addEventListener("click",()=>{draft=new Set();renderSettings()});
 document.getElementById("ssave").addEventListener("click",()=>{SEL=draft&&draft.size?new Set(draft):null;send({type:"savePrefs",services:SEL?[...SEL]:null});
-  document.getElementById("settings").style.display="none";document.body.style.overflow="";fService="ALL";updGear();render();renderSearch()});
+  document.getElementById("settings").style.display="none";document.body.style.overflow="";fService=new Set();updGear();render();renderSearch()});
 function receive(w){Object.assign(ICONS,w.icons||{});weeks.push(w);loading=false;
   document.getElementById("status").innerHTML="";render();check()}
 function fail(msg){loading=false;document.getElementById("status").innerHTML='<div class="err">⚠️ '+esc(msg)+'</div><div class="chip" style="display:inline-block;margin-top:8px" onclick="more()">Zkusit znovu</div>'}
@@ -767,6 +842,10 @@ async function runApp() {
     if (msg.type === "more") await sendWeek(msg.offset);
     else if (msg.type === "open") Safari.open(msg.url);
     else if (msg.type === "savePrefs") savePrefs({ services: msg.services });
+    else if (msg.type === "settings") {
+      const p = await showServicesWindow(msg.seen, msg.icons);
+      await wv.evaluateJavaScript(`setPrefs(${JSON.stringify(p)})`);
+    }
     else if (msg.type === "packages") {
       let pk;
       try { pk = await fetchPackages(); } catch (e) { pk = { CZ: [], PL: [], US: [] }; }
@@ -818,6 +897,8 @@ if (config.runsInWidget) {
   await selfUpdate(false); // nová verze se projeví při dalším obnovení widgetu
   const w = await buildWidget();
   Script.setWidget(w);
+} else if (args.queryParameters && args.queryParameters.sluzby) {
+  await showServicesWindow(null, null);
 } else if (args.queryParameters && args.queryParameters.preview) {
   const w = await buildWidget();
   await w[{ small: "presentSmall", medium: "presentMedium" }[args.queryParameters.preview] || "presentLarge"]();
