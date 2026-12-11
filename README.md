@@ -1,7 +1,7 @@
 # Nové filmy na streamu (Scriptable)
 
 Aplikace a widget pro [Scriptable](https://scriptable.app) na iOS. Ukazuje nové filmy na streamovacích
-službách v Česku 🇨🇿 a Polsku 🇵🇱 a navíc na Criterion Channel 🇺🇸, seskupené podle služby, po týdnech.
+službách v Česku 🇨🇿 a Polsku 🇵🇱 a navíc na Criterion Channel 🇺🇸, seskupené podle služby (s logy), po týdnech. V aplikaci můžeš taky vyhledat libovolný film a zjistit, kde je na streamu.
 Data jsou z JustWatch, žádný API klíč není potřeba.
 
 ## Instalace

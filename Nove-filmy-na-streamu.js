@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const UPDATE_URL = "https://raw.githubusercontent.com/kosoldrich-hash/Movie-app/main/Nove-filmy-na-streamu.js";
 const UPDATE_EVERY_HOURS = 6;
 
@@ -87,7 +87,9 @@ function weekDates(offset) {
 }
 
 // ---------- GraphQL ----------
-const TITLE_FIELDS = `
+function titleFields(icons) {
+  const pkg = icons ? "clearName icon" : "clearName";
+  return `
   __typename
   ... on Movie {
     id
@@ -105,33 +107,34 @@ const TITLE_FIELDS = `
       genres { shortName }
       credits { role name }
     }
-    offCZ: offers(country: $cz, platform: $platform) { monetizationType package { clearName } }
-    offPL: offers(country: $pl, platform: $platform) { monetizationType package { clearName } }
-    offUS: offers(country: $us, platform: $platform) { monetizationType package { clearName } }
+    offCZ: offers(country: $cz, platform: $platform) { monetizationType package { ${pkg} } }
+    offPL: offers(country: $pl, platform: $platform) { monetizationType package { ${pkg} } }
+    offUS: offers(country: $us, platform: $platform) { monetizationType package { ${pkg} } }
   }`;
+}
 
 const VARS_DEF = `$country: Country!, $date: Date!, $language: Language!, $filter: TitleFilter, $after: String, $first: Int!, $platform: Platform!, $cz: Country!, $pl: Country!, $us: Country!`;
 
-const Q_FULL = `query NewTitles(${VARS_DEF}, $priceDrops: Boolean!, $pageType: NewPageType!) {
-  newTitles(country: $country, date: $date, filter: $filter, after: $after, first: $first, priceDrops: $priceDrops, pageType: $pageType) {
+function buildQuery(full, icons) {
+  const pkg = icons ? "clearName shortName icon" : "clearName shortName";
+  const extraDef = full ? ", $priceDrops: Boolean!, $pageType: NewPageType!" : "";
+  const extraArg = full ? ", priceDrops: $priceDrops, pageType: $pageType" : "";
+  return `query NewTitles(${VARS_DEF}${extraDef}) {
+  newTitles(country: $country, date: $date, filter: $filter, after: $after, first: $first${extraArg}) {
     pageInfo { endCursor hasNextPage }
     edges {
-      newOffer(platform: $platform) { monetizationType package { clearName shortName } }
-      node { ${TITLE_FIELDS} }
+      newOffer(platform: $platform) { monetizationType package { ${pkg} } }
+      node { ${titleFields(icons)} }
     }
   }
 }`;
-// záložní varianta, kdyby JustWatch změnil povinné argumenty
-const Q_LITE = `query NewTitles(${VARS_DEF}) {
-  newTitles(country: $country, date: $date, filter: $filter, after: $after, first: $first) {
-    pageInfo { endCursor hasNextPage }
-    edges {
-      newOffer(platform: $platform) { monetizationType package { clearName shortName } }
-      node { ${TITLE_FIELDS} }
-    }
-  }
-}`;
-let useLite = false;
+}
+// varianty od nejbohatší po záložní (kdyby JustWatch změnil schéma)
+const QUERY_MODES = [
+  { full: true, icons: true }, { full: false, icons: true },
+  { full: true, icons: false }, { full: false, icons: false },
+];
+let queryMode = 0;
 
 async function gql(query, variables) {
   const r = new Request(API);
@@ -148,15 +151,50 @@ async function gql(query, variables) {
 }
 
 async function gqlNewTitles(vars) {
-  if (!useLite) {
+  let lastErr;
+  for (let i = queryMode; i < QUERY_MODES.length; i++) {
+    const m = QUERY_MODES[i];
     try {
-      return await gql(Q_FULL, { ...vars, priceDrops: false, pageType: "NEW" });
+      const v = m.full ? { ...vars, priceDrops: false, pageType: "NEW" } : vars;
+      const d = await gql(buildQuery(m.full, m.icons), v);
+      queryMode = i;
+      return d;
     } catch (e) {
-      console.warn("Plný dotaz selhal, zkouším zjednodušený: " + e.message);
-      useLite = true;
+      lastErr = e;
+      console.warn(`Dotaz (varianta ${i}) selhal: ${e.message}`);
     }
   }
-  return gql(Q_LITE, vars);
+  throw lastErr;
+}
+
+// ---------- Vyhledávání ----------
+function buildSearchQuery(field, icons) {
+  const vars = VARS_DEF.replace("$date: Date!, ", "").replace("$after: String, ", "");
+  return `query Search(${vars}) {
+  res: ${field}(country: $country, filter: $filter, first: $first) {
+    edges { node { ${titleFields(icons)} } }
+  }
+}`;
+}
+async function searchMovies(q) {
+  const vars = {
+    country: CONFIG.regions[0] || "CZ", language: CONFIG.language, first: 30, platform: "WEB",
+    filter: { searchQuery: q, objectTypes: ["MOVIE"] }, cz: "CZ", pl: "PL", us: "US",
+  };
+  let lastErr;
+  for (const field of ["popularTitles", "searchTitles"]) {
+    for (const icons of [true, false]) {
+      try {
+        const d = await gql(buildSearchQuery(field, icons), vars);
+        const icMap = {};
+        const items = ((d.res && d.res.edges) || [])
+          .filter((e) => e.node && e.node.__typename === "Movie")
+          .map((e) => { const m = normalize(e.node); Object.assign(icMap, m.icons); return m; });
+        return { q, items, icons: icMap };
+      } catch (e) { lastErr = e; console.warn(`Hledání (${field}) selhalo: ${e.message}`); }
+    }
+  }
+  throw lastErr;
 }
 
 let criterionShortName = null;
@@ -179,20 +217,30 @@ async function getCriterionShortName() {
 }
 
 // ---------- Normalizace ----------
-function img(tpl, profile) {
+function img(tpl, profile, format) {
   if (!tpl) return null;
-  return IMG + tpl.replace("{profile}", profile).replace("{format}", "jpg");
+  if (/^https?:/.test(tpl)) return tpl;
+  return IMG + tpl.replace("{profile}", profile).replace("{format}", format || "jpg");
 }
-function services(offers) {
+function iconUrl(pkg) {
+  return pkg && pkg.icon ? img(pkg.icon, "s100", "png") : null;
+}
+function services(offers, icons) {
   const ok = new Set(["FLATRATE", "FREE", "ADS"]);
   const s = new Set();
-  for (const o of offers || []) if (ok.has(o.monetizationType) && o.package) s.add(o.package.clearName);
+  for (const o of offers || []) if (ok.has(o.monetizationType) && o.package) {
+    s.add(o.package.clearName);
+    const u = iconUrl(o.package);
+    if (u && icons) icons[o.package.clearName] = u;
+  }
   return [...s];
 }
 function normalize(node) {
   const c = node.content || {};
   const credits = c.credits || [];
-  const us = services(node.offUS);
+  const icons = {};
+  const cz = services(node.offCZ, icons), pl = services(node.offPL, icons);
+  const us = services(node.offUS, icons);
   return {
     id: node.objectId || node.id,
     title: c.title,
@@ -210,16 +258,17 @@ function normalize(node) {
     directors: credits.filter((x) => x.role === "DIRECTOR").map((x) => x.name),
     cast: credits.filter((x) => x.role === "ACTOR").slice(0, 8).map((x) => x.name),
     avail: {
-      CZ: services(node.offCZ),
-      PL: services(node.offPL),
+      CZ: cz,
+      PL: pl,
       US: us.filter((n) => /criterion/i.test(n)),
     },
+    icons,
   };
 }
 
 // Načte nové filmy pro jeden den a jednu "zemi" (CZ, PL, nebo CRC = Criterion US)
 async function fetchDay(region, date) {
-  const key = `${region}_${date}_${CONFIG.monetization.join("-")}`;
+  const key = `v2_${region}_${date}_${CONFIG.monetization.join("-")}`;
   const isToday = date === ymd(new Date());
   const cached = cacheGet(key, isToday ? CONFIG.cacheHoursToday : null);
   if (cached) return cached;
@@ -238,9 +287,13 @@ async function fetchDay(region, date) {
     const nt = d.newTitles;
     for (const e of nt.edges || []) {
       if (!e.node || e.node.__typename !== "Movie") continue;
-      const service = e.newOffer && e.newOffer.package ? e.newOffer.package.clearName : "Ostatní";
+      const pkg = e.newOffer && e.newOffer.package;
+      const service = pkg ? pkg.clearName : "Ostatní";
       if (region === "CRC" && !/criterion/i.test(service)) continue;
-      out.push({ date, region, service, movie: normalize(e.node) });
+      const movie = normalize(e.node);
+      const ic = iconUrl(pkg);
+      if (ic) movie.icons[service] = ic;
+      out.push({ date, region, service, movie });
     }
     after = nt.pageInfo && nt.pageInfo.hasNextPage ? nt.pageInfo.endCursor : null;
   } while (after && out.length < CONFIG.maxPerDay);
@@ -271,7 +324,9 @@ async function getWeek(offset) {
 
   // sloučit stejný film na stejné službě (např. Netflix CZ + PL)
   const map = new Map();
+  const icons = {};
   for (const e of all) {
+    Object.assign(icons, e.movie.icons || {});
     if (CONFIG.onlyServices.length && !CONFIG.onlyServices.some((s) => e.service.toLowerCase().includes(s.toLowerCase()))) continue;
     const svc = e.region === "CRC" ? "Criterion Channel" : e.service;
     const k = svc + "|" + e.movie.id;
@@ -287,10 +342,11 @@ async function getWeek(offset) {
   for (const x of map.values()) (byService[x.service] = byService[x.service] || []).push(x);
   const groups = Object.keys(byService).map((service) => ({
     service,
+    icon: icons[service] || null,
     items: byService[service].sort((a, b) => b.date.localeCompare(a.date) || (b.movie.imdb || 0) - (a.movie.imdb || 0)),
   })).sort((a, b) => b.items.length - a.items.length);
 
-  return { offset, start: w.start, end: w.end, groups, errors };
+  return { offset, start: w.start, end: w.end, groups, icons, errors };
 }
 
 // ===================== WIDGET =====================
@@ -369,7 +425,15 @@ async function buildWidget() {
     const t = w.addText(it.movie.title || "");
     t.font = Font.boldSystemFont(14); t.textColor = Color.white(); t.lineLimit = 2;
     t.shadowColor = Color.black(); t.shadowRadius = 3;
-    const s = w.addText(`${it.service} ${flagsFor(it.movie)}`);
+    const row = w.addStack();
+    row.centerAlignContent();
+    const logo = await loadImg((it.movie.icons || {})[it.service]);
+    if (logo) {
+      const li = row.addImage(logo);
+      li.imageSize = new Size(16, 16); li.cornerRadius = 4;
+      row.addSpacer(4);
+    }
+    const s = row.addText(`${logo ? "" : it.service + " "}${flagsFor(it.movie)}`);
     s.font = Font.systemFont(10); s.textColor = new Color("#eee"); s.lineLimit = 1;
     s.shadowColor = Color.black(); s.shadowRadius = 3;
     if (it.movie.jw) w.url = it.movie.jw;
@@ -388,6 +452,7 @@ async function buildWidget() {
   const perRow = 4;
   const posterW = 68, posterH = 100;
   const imgs = await Promise.all(items.map((it) => loadImg(it.movie.poster)));
+  const logos = await Promise.all(items.map((it) => loadImg((it.movie.icons || {})[it.service])));
   for (let r = 0; r < rows; r++) {
     const row = w.addStack();
     row.spacing = 8;
@@ -410,7 +475,15 @@ async function buildWidget() {
       col.addSpacer(3);
       const t = col.addText(it.movie.title || "");
       t.font = Font.semiboldSystemFont(9); t.textColor = Color.white(); t.lineLimit = 1;
-      const s = col.addText(`${flagsFor(it.movie)} ${it.service}`);
+      const cap = col.addStack();
+      cap.centerAlignContent();
+      const logo = logos[i];
+      if (logo) {
+        const li = cap.addImage(logo);
+        li.imageSize = new Size(12, 12); li.cornerRadius = 3;
+        cap.addSpacer(3);
+      }
+      const s = cap.addText(logo ? flagsFor(it.movie) : `${flagsFor(it.movie)} ${it.service}`);
       s.font = Font.systemFont(8); s.textColor = new Color("#aaa"); s.lineLimit = 1;
     }
     if (r < rows - 1) w.addSpacer(8);
@@ -444,6 +517,17 @@ h1{font-size:22px;margin:0 0 8px}
 .empty,.status{color:var(--muted);text-align:center;padding:16px;font-size:13px}
 .err{color:#ff8a8a;font-size:11px;padding:4px 14px;white-space:pre-wrap}
 #sentinel{height:60px}
+.search{width:100%;margin:0 0 8px;padding:9px 12px;border-radius:10px;border:1px solid #2a2735;background:var(--card);color:#fff;font-size:16px;outline:none}
+.search:focus{border-color:var(--acc)}
+#results{padding:4px 14px}
+.logo{width:22px;height:22px;border-radius:5px;object-fit:cover;vertical-align:middle;margin-right:3px;background:#2a2735}
+.lbadge{display:inline-block;vertical-align:middle;font-size:10px;font-weight:700;background:#2a2735;color:#ddd;border-radius:5px;padding:4px 5px;margin-right:3px;max-width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.avl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:6px}
+.avl .g{display:flex;align-items:center;gap:2px}
+.avl .f{font-size:15px;margin-right:3px}
+.svc .logo{width:20px;height:20px;margin-right:6px}
+#modal .av .s{display:inline-flex;align-items:center;margin:3px 10px 3px 0}
+#modal .av .s .logo{width:26px;height:26px;margin-right:6px}
 .spin{width:22px;height:22px;border:3px solid #333;border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;margin:10px auto}
 @keyframes s{to{transform:rotate(360deg)}}
 #modal{position:fixed;inset:0;background:var(--bg);z-index:20;overflow-y:auto;display:none}
@@ -465,11 +549,17 @@ h1{font-size:22px;margin:0 0 8px}
 .b-imdb{background:#f5c518;color:#000}.b-jw{background:#2a2735;color:#fff}
 </style></head><body>
 <header><h1>🎬 Nové filmy na streamu</h1>
+<input id="q" class="search" type="search" placeholder="🔍 Hledat film – je na streamu?" autocomplete="off" autocorrect="off">
 <div class="chips" id="regions"></div><div class="chips" id="services"></div></header>
-<div id="list"></div><div id="status" class="status"><div class="spin"></div>Načítám…</div><div id="sentinel"></div>
+<div id="results" style="display:none"></div><div id="list"></div><div id="status" class="status"><div class="spin"></div>Načítám…</div><div id="sentinel"></div>
 <div id="modal"><button class="close" onclick="closeModal()">✕</button><div id="mbody"></div></div>
 <script>
 const FLAGS={CZ:"🇨🇿",PL:"🇵🇱",US:"🇺🇸"};
+const ICONS={};
+function logo(n,cls){const u=ICONS[n];return u?'<img class="logo'+(cls?' '+cls:'')+'" src="'+esc(u)+'" alt="'+esc(n)+'">':'<span class="lbadge">'+esc(n)+'</span>'}
+function availRow(m){let h="";for(const r of ["CZ","PL","US"]){const l=m.avail[r];if(!l.length)continue;
+  h+='<span class="g"><span class="f">'+FLAGS[r]+'</span>'+l.slice(0,5).map(n=>logo(n)).join("")+(l.length>5?'<span class="meta">+'+(l.length-5)+'</span>':'')+'</span>'}
+  return h?'<div class="avl">'+h+'</div>':''}
 const weeks=[];let loading=true,done=false,fRegion="ALL",fService="ALL";const movies={};
 let __q=[],__w=null;
 function send(m){const s=JSON.stringify(m);if(__w){const w=__w;__w=null;w(s)}else __q.push(s)}
@@ -495,20 +585,20 @@ function render(){
     h+='<div class="week"><h2>'+(w.offset===0?"Tento týden":w.offset===1?"Minulý týden":"Týden")+' · '+fmtD(w.start)+' – '+fmtD(w.end)+'</h2>';
     let any=false;
     for(const g of w.groups){const its=g.items.filter(okItem);if(!its.length)continue;any=true;
-      h+='<div class="svc">'+esc(g.service)+' <span>· '+its.length+'</span></div>';
+      h+='<div class="svc">'+(ICONS[g.service]?logo(g.service):'')+esc(g.service)+' <span>· '+its.length+'</span></div>';
       for(const it of its){const m=it.movie;movies[m.id]=m;
         h+='<div class="card" onclick="openM(\\''+m.id+'\\',\\''+esc(it.service)+'\\',\\''+it.date+'\\')"><img loading="lazy" src="'+esc(m.poster||"")+'"><div>'
         +'<div class="t">'+esc(m.title)+'</div>'
         +'<div class="meta">'+(m.imdb?'<span class="imdb">IMDb '+m.imdb.toFixed(1)+'</span>':'')+esc([m.year,m.genres.slice(0,2).join(", ")].filter(Boolean).join(" · "))+'</div>'
         +(m.directors.length?'<div class="meta">Režie: '+esc(m.directors.slice(0,2).join(", "))+'</div>':'')
         +'<div class="meta">Přidáno '+fmtD(it.date)+' '+it.regions.map(r=>FLAGS[r]).join("")+'</div>'
-        +'<div class="flags">'+flags(m)+'</div></div></div>'}}
+        +availRow(m)+'</div></div>'}}
     if(!any)h+='<div class="empty">Žádné filmy pro zvolený filtr</div>';
     if(w.errors&&w.errors.length)h+='<div class="err">⚠️ '+esc(w.errors.slice(0,3).join("\\n"))+'</div>';
     h+='</div>'}
   document.getElementById("list").innerHTML=h}
 function openM(id,svc,date){const m=movies[id];
-  const av=["CZ","PL","US"].map(r=>m.avail[r].length?'<div>'+FLAGS[r]+' '+esc(m.avail[r].join(", "))+'</div>':'').join("")||'<div style="color:#9a96a8">Momentálně nikde na předplatném</div>';
+  const av=["CZ","PL","US"].map(r=>m.avail[r].length?'<div>'+FLAGS[r]+' '+m.avail[r].map(n=>'<span class="s">'+(ICONS[n]?logo(n):'')+esc(n)+'</span>').join("")+'</div>':'').join("")||'<div style="color:#9a96a8">Momentálně nikde na předplatném</div>';
   document.getElementById("mbody").innerHTML=
    '<div class="bwrap"><img class="banner" src="'+esc(m.backdrop||m.posterLarge||"")+'"></div><div class="body"><div class="top">'
    +(m.posterLarge?'<img src="'+esc(m.posterLarge)+'">':'')+'<div><h3>'+esc(m.title)+'</h3><div class="meta">'+esc([m.year,m.runtime?m.runtime+" min":null].filter(Boolean).join(" · "))+'</div>'
@@ -518,13 +608,29 @@ function openM(id,svc,date){const m=movies[id];
    +(m.directors.length?'<div class="row"><b>Režie</b>'+esc(m.directors.join(", "))+'</div>':'')
    +(m.cast.length?'<div class="row"><b>Hrají</b>'+esc(m.cast.join(", "))+'</div>':'')
    +(m.genres.length?'<div class="row"><b>Žánr</b>'+esc(m.genres.join(", "))+'</div>':'')
-   +'<div class="row"><b>Nově na</b>'+esc(svc)+' · '+fmtD(date)+'</div>'
+   +(svc?'<div class="row"><b>Nově na</b>'+esc(svc)+' · '+fmtD(date)+'</div>':'')
    +'<div class="av"><div style="color:#9a96a8;font-size:12px">KDE JE K DISPOZICI (předplatné/zdarma)</div>'+av+'</div>'
    +'<div class="btns">'+(m.imdbId?'<button class="b-imdb" onclick="send({type:\\'open\\',url:\\'https://www.imdb.com/title/'+m.imdbId+'/\\'})">IMDb</button>':'')
    +(m.jw?'<button class="b-jw" onclick="send({type:\\'open\\',url:'+esc(JSON.stringify(m.jw)).replace(/"/g,"&quot;")+'})">JustWatch</button>':'')+'</div></div>';
   const md=document.getElementById("modal");md.style.display="block";md.scrollTop=0;document.body.style.overflow="hidden"}
 function closeModal(){document.getElementById("modal").style.display="none";document.body.style.overflow=""}
-function receive(w){weeks.push(w);loading=false;
+let sq="",st=null;
+document.getElementById("q").addEventListener("input",e=>{clearTimeout(st);const v=e.target.value.trim();sq=v;
+  const R=document.getElementById("results"),L=document.getElementById("list"),S=document.getElementById("status"),C=document.querySelectorAll(".chips");
+  if(v.length<2){R.style.display="none";L.style.display="";S.style.display="";C.forEach(c=>c.style.display="");return}
+  R.style.display="";L.style.display="none";S.style.display="none";C.forEach(c=>c.style.display="none");
+  R.innerHTML='<div class="spin"></div>';st=setTimeout(()=>send({type:"search",q:v}),450)});
+function searchResults(r){if(r.q!==sq)return;Object.assign(ICONS,r.icons||{});
+  const R=document.getElementById("results");
+  if(r.error){R.innerHTML='<div class="err">⚠️ '+esc(r.error)+'</div>';return}
+  if(!r.items.length){R.innerHTML='<div class="empty">Nic nenalezeno</div>';return}
+  R.innerHTML=r.items.map(m=>{movies[m.id]=m;const any=m.avail.CZ.length||m.avail.PL.length||m.avail.US.length;
+    return '<div class="card" onclick="openM(\\''+m.id+'\\')"><img loading="lazy" src="'+esc(m.poster||"")+'"><div>'
+    +'<div class="t">'+esc(m.title)+'</div>'
+    +'<div class="meta">'+(m.imdb?'<span class="imdb">IMDb '+m.imdb.toFixed(1)+'</span>':'')+esc([m.year,m.genres.slice(0,2).join(", ")].filter(Boolean).join(" · "))+'</div>'
+    +(m.directors.length?'<div class="meta">Režie: '+esc(m.directors.slice(0,2).join(", "))+'</div>':'')
+    +(any?availRow(m):'<div class="meta" style="margin-top:6px">❌ Není na streamu v CZ/PL ani na Criterion</div>')+'</div></div>'}).join("")}
+function receive(w){Object.assign(ICONS,w.icons||{});weeks.push(w);loading=false;
   document.getElementById("status").innerHTML="";render();check()}
 function fail(msg){loading=false;document.getElementById("status").innerHTML='<div class="err">⚠️ '+esc(msg)+'</div><div class="chip" style="display:inline-block;margin-top:8px" onclick="more()">Zkusit znovu</div>'}
 function more(){if(loading||done)return;loading=true;document.getElementById("status").innerHTML='<div class="spin"></div>Načítám starší týden…';send({type:"more",offset:weeks.length})}
@@ -554,6 +660,12 @@ async function runApp() {
     let msg; try { msg = JSON.parse(raw); } catch (e) { continue; }
     if (msg.type === "more") await sendWeek(msg.offset);
     else if (msg.type === "open") Safari.open(msg.url);
+    else if (msg.type === "search") {
+      let r;
+      try { r = await searchMovies(msg.q); }
+      catch (e) { r = { q: msg.q, items: [], error: String(e.message || e) }; }
+      await wv.evaluateJavaScript(`searchResults(${JSON.stringify(r)})`);
+    }
   }
 }
 
