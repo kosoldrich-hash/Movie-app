@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.1.0";
+const VERSION = "1.1.1";
 const UPDATE_URL = "https://raw.githubusercontent.com/kosoldrich-hash/Movie-app/main/Nove-filmy-na-streamu.js";
 const UPDATE_EVERY_HOURS = 6;
 
@@ -548,12 +548,15 @@ h1{font-size:22px;margin:0 0 8px}
 #modal .btns button{flex:1;padding:11px;border-radius:10px;border:0;font-weight:600;font-size:14px}
 .b-imdb{background:#f5c518;color:#000}.b-jw{background:#2a2735;color:#fff}
 </style></head><body>
-<header><h1>🎬 Nové filmy na streamu</h1>
+<header><h1>🎬 Nové filmy na streamu <small style="font-size:11px;color:#9a96a8;font-weight:400">v__VERSION__</small></h1>
+<div id="notice" class="err" style="display:none;padding:4px 0 8px;color:#b28cff"></div>
 <input id="q" class="search" type="search" placeholder="🔍 Hledat film – je na streamu?" autocomplete="off" autocorrect="off">
 <div class="chips" id="regions"></div><div class="chips" id="services"></div></header>
 <div id="results" style="display:none"></div><div id="list"></div><div id="status" class="status"><div class="spin"></div>Načítám…</div><div id="sentinel"></div>
 <div id="modal"><button class="close" onclick="closeModal()">✕</button><div id="mbody"></div></div>
 <script>
+window.onerror=function(msg,src,line){const e=document.getElementById("status");if(e)e.innerHTML+='<div class="err">JS chyba: '+String(msg).replace(/</g,"&lt;")+' (ř. '+line+')</div>';};
+function notice(t){const n=document.getElementById("notice");n.textContent=t;n.style.display="block"}
 const FLAGS={CZ:"🇨🇿",PL:"🇵🇱",US:"🇺🇸"};
 const ICONS={};
 function logo(n,cls){const u=ICONS[n];return u?'<img class="logo'+(cls?' '+cls:'')+'" src="'+esc(u)+'" alt="'+esc(n)+'">':'<span class="lbadge">'+esc(n)+'</span>'}
@@ -639,17 +642,23 @@ addEventListener("scroll",check,{passive:true});
 </script></body></html>`;
 
 async function runApp() {
+  console.log("Start aplikace v" + VERSION);
   const wv = new WebView();
-  await wv.loadHTML(HTML);
+  await wv.loadHTML(HTML.replace("__VERSION__", VERSION));
   let open = true;
   const presented = wv.present(true).then(() => { open = false; });
+  // aktualizace na pozadí, aplikace se ukáže hned
+  selfUpdate(true).then((upd) => {
+    if (upd) wv.evaluateJavaScript(`notice(${JSON.stringify("Nainstalována nová verze " + upd + ". Zavři a spusť znovu.")})`).catch(() => {});
+  });
 
   async function sendWeek(offset) {
     try {
       const wk = await getWeek(offset);
       await wv.evaluateJavaScript(`receive(${JSON.stringify(wk)})`);
     } catch (e) {
-      await wv.evaluateJavaScript(`fail(${JSON.stringify(String(e.message || e))})`);
+      console.error(e);
+      try { await wv.evaluateJavaScript(`fail(${JSON.stringify(String(e.message || e))})`); } catch (e2) { console.error(e2); }
     }
   }
   await sendWeek(0);
@@ -709,15 +718,15 @@ if (config.runsInWidget) {
   const w = await buildWidget();
   await w[{ small: "presentSmall", medium: "presentMedium" }[args.queryParameters.preview] || "presentLarge"]();
 } else {
-  const upd = await selfUpdate(true);
-  if (upd) {
+  try {
+    await runApp();
+  } catch (e) {
+    console.error(e);
     const a = new Alert();
-    a.title = "Aktualizováno";
-    a.message = `Nová verze ${upd} je nainstalovaná. Spusť skript znovu.`;
+    a.title = "Chyba";
+    a.message = String(e.message || e);
     a.addAction("OK");
     await a.present();
-  } else {
-    await runApp();
   }
 }
 Script.complete();
