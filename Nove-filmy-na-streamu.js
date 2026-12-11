@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.2.3";
+const VERSION = "1.2.4";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -174,7 +174,7 @@ function loadPrefs() {
   try {
     if (fm.fileExists(PREFS_FILE)) {
       const p = JSON.parse(fm.readString(PREFS_FILE));
-      if (p.services) p.services = [...new Set(p.services.map(canon))];
+      if (p.services) p.services = [...new Set(p.services.map(canon).filter(Boolean))];
       return p;
     }
   } catch (e) {}
@@ -183,7 +183,7 @@ function loadPrefs() {
 function savePrefs(p) { fm.writeString(PREFS_FILE, JSON.stringify(p)); }
 
 async function fetchPackages() {
-  const c = cacheGet("packages-v3", 24 * 7);
+  const c = cacheGet("packages-v4", 24 * 7);
   if (c) return c;
   const out = {};
   for (const country of ["CZ", "PL", "US"]) {
@@ -196,6 +196,7 @@ async function fetchPackages() {
         const m = new Map();
         for (const x of d.packages || []) {
           const n = canon(x.clearName), ic = iconUrl(x);
+          if (!n) continue;
           if (!m.has(n) || (n === x.clearName && ic)) m.set(n, { name: n, icon: ic || (m.get(n) || {}).icon || null });
         }
         list = [...m.values()];
@@ -205,7 +206,7 @@ async function fetchPackages() {
     if (country === "US") list = list.filter((x) => /criterion/i.test(x.name));
     out[country] = list;
   }
-  if (out.CZ.length || out.PL.length) cacheSet("packages-v3", out);
+  if (out.CZ.length || out.PL.length) cacheSet("packages-v4", out);
   return out;
 }
 
@@ -343,8 +344,8 @@ function img(tpl, profile, format) {
 function canon(name) {
   if (!name) return name;
   let n = String(name).trim();
-  // kanály objednané přes jinou platformu = stejná služba
-  n = n.replace(/\s+(amazon|apple tv|roku premium|prime video)\s+channels?$/i, "");
+  // kanály objednané přes jinou platformu (např. „SkyShowtime Amazon Channel“) vynecháváme
+  if (/\s(amazon|apple tv|roku premium|prime video)\s+channels?$/i.test(n)) return null;
   // varianty s reklamou / tarify
   n = n.replace(/\s+(standard|basic|premium)?\s*with ads$/i, "");
   n = n.replace(/\s+plus$/i, "+");
@@ -362,6 +363,7 @@ function services(offers, icons) {
   const s = new Set();
   for (const o of offers || []) if (ok.has(o.monetizationType) && o.package) {
     const n = canon(o.package.clearName);
+    if (!n) continue;
     s.add(n);
     const u = iconUrl(o.package);
     // ikonu bereme hlavně z hlavní varianty služby
@@ -402,7 +404,7 @@ function normalize(node) {
 
 // Načte nové filmy pro jeden den a jednu "zemi" (CZ, PL, nebo CRC = Criterion US)
 async function fetchDay(region, date) {
-  const key = `v4_${region}_${date}_${CONFIG.monetization.join("-")}`;
+  const key = `v5_${region}_${date}_${CONFIG.monetization.join("-")}`;
   const isToday = date === ymd(new Date());
   const cached = cacheGet(key, isToday ? CONFIG.cacheHoursToday : null);
   if (cached) return cached;
@@ -423,6 +425,7 @@ async function fetchDay(region, date) {
       if (!e.node || e.node.__typename !== "Movie") continue;
       const pkg = e.newOffer && e.newOffer.package;
       const service = pkg ? canon(pkg.clearName) : "Ostatní";
+      if (!service) continue;
       if (region === "CRC" && !/criterion/i.test(service)) continue;
       const movie = normalize(e.node);
       const ic = iconUrl(pkg);
