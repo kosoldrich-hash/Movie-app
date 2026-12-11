@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.4.4";
+const VERSION = "1.4.5";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -476,7 +476,7 @@ function normalize(node) {
 
 // Načte nové filmy pro jeden den a jednu "zemi" (CZ, PL, nebo CRC = Criterion US)
 async function fetchDay(region, date, lite) {
-  const key = `v6_${region}_${date}_${CONFIG.monetization.join("-")}` + (lite ? "_w" : "");
+  const key = `v7_${region}_${date}_${CONFIG.monetization.join("-")}` + (lite ? "_w" : "");
   const isToday = date === ymd(new Date());
   const cached = cacheGet(key, isToday ? CONFIG.cacheHoursToday : null);
   if (cached) return cached;
@@ -496,10 +496,13 @@ async function fetchDay(region, date, lite) {
     for (const e of nt.edges || []) {
       if (!e.node || e.node.__typename !== "Movie") continue;
       const pkg = e.newOffer && e.newOffer.package;
-      const service = pkg ? canon(pkg.clearName) : "Ostatní";
+      const movie = normalize(e.node);
+      // JustWatch občas nevrátí, na které službě je film nový: vezmeme službu z aktuální nabídky,
+      // a když ani ta není, film přeskočíme (dřív se ukazoval jako „Ostatní“)
+      let service = pkg ? canon(pkg.clearName) : null;
+      if (!pkg) service = (movie.avail[region === "CRC" ? "US" : region] || [])[0] || null;
       if (!service) continue;
       if (region === "CRC" && !/criterion/i.test(service)) continue;
-      const movie = normalize(e.node);
       const ic = iconUrl(pkg);
       if (ic && (!movie.icons[service] || pkg.clearName === service)) movie.icons[service] = ic;
       out.push({ date, region, service, movie });
