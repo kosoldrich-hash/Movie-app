@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -438,8 +438,8 @@ function normalize(node) {
 }
 
 // Načte nové filmy pro jeden den a jednu "zemi" (CZ, PL, nebo CRC = Criterion US)
-async function fetchDay(region, date) {
-  const key = `v6_${region}_${date}_${CONFIG.monetization.join("-")}`;
+async function fetchDay(region, date, lite) {
+  const key = `v6_${region}_${date}_${CONFIG.monetization.join("-")}` + (lite ? "_w" : "");
   const isToday = date === ymd(new Date());
   const cached = cacheGet(key, isToday ? CONFIG.cacheHoursToday : null);
   if (cached) return cached;
@@ -452,7 +452,7 @@ async function fetchDay(region, date) {
   let after = null;
   do {
     const d = await gqlNewTitles({
-      country, date, language: CONFIG.language, filter, after, first: 100,
+      country, date, language: CONFIG.language, filter, after, first: lite ? 30 : 100,
       platform: "WEB", cz: "CZ", pl: "PL", us: "US",
     });
     const nt = d.newTitles;
@@ -468,7 +468,7 @@ async function fetchDay(region, date) {
       out.push({ date, region, service, movie });
     }
     after = nt.pageInfo && nt.pageInfo.hasNextPage ? nt.pageInfo.endCursor : null;
-  } while (after && out.length < CONFIG.maxPerDay);
+  } while (after && !lite && out.length < CONFIG.maxPerDay);
 
   cacheSet(key, out);
   return out;
@@ -522,6 +522,41 @@ async function getWeek(offset) {
 }
 
 // ===================== WIDGET =====================
+// Aplikace ukládá novinky pro widget, aby widget nemusel nic dlouho stahovat
+// (iOS dává widgetu jen pár vteřin a málo paměti).
+const WIDGET_FILE = fm.joinPath(fm.documentsDirectory(), "nove-filmy-widget.json");
+function compactItem(it) {
+  const m = it.movie;
+  const icons = {};
+  for (const r of ["CZ", "PL", "US"]) for (const n of m.avail[r]) if (m.icons && m.icons[n]) icons[n] = m.icons[n];
+  if (m.icons && m.icons[it.service]) icons[it.service] = m.icons[it.service];
+  return { service: it.service, date: it.date, regions: it.regions,
+    movie: { id: m.id, title: m.title, poster: m.poster, backdrop: m.backdrop, jw: m.jw, imdb: m.imdb, avail: m.avail, icons } };
+}
+function saveWidgetData(weeksList) {
+  const items = [];
+  for (const wk of weeksList) for (const g of wk.groups) for (const it of g.items) items.push(compactItem(it));
+  items.sort((a, b) => b.date.localeCompare(a.date) || (b.movie.imdb || 0) - (a.movie.imdb || 0));
+  try { fm.writeString(WIDGET_FILE, JSON.stringify({ saved: Date.now(), items: items.slice(0, 150) })); } catch (e) { console.warn(e); }
+}
+function loadWidgetData() {
+  try { if (fm.fileExists(WIDGET_FILE)) return JSON.parse(fm.readString(WIDGET_FILE)); } catch (e) {}
+  return null;
+}
+// Rychlé stažení posledních 3 dnů (jen CZ + PL, max 30 titulů na den)
+async function fetchWidgetFresh() {
+  const today = new Date();
+  const tasks = [];
+  for (const r of CONFIG.regions) for (let i = 0; i < 3; i++) tasks.push(() => fetchDay(r, ymd(addDays(today, -i)), true).catch(() => []));
+  const all = (await pool(tasks, 6)).flat();
+  const map = new Map();
+  for (const e of all) {
+    const k = e.service + "|" + e.movie.id;
+    if (!map.has(k)) map.set(k, { service: e.service, movie: e.movie, date: e.date, regions: [e.region] });
+    else if (!map.get(k).regions.includes(e.region)) map.get(k).regions.push(e.region);
+  }
+  return [...map.values()].map(compactItem);
+}
 async function loadImg(url) {
   if (!url) return null;
   const key = "img_" + url.replace(/[^a-z0-9]/gi, "_").slice(-120);
@@ -565,10 +600,20 @@ async function buildWidget() {
   WSEL = prefs.services ? new Set(prefs.services) : null;
 
   let items = [];
-  for (let off = 0; off < 3 && items.length < count; off++) {
-    const wk = await getWeek(off);
-    for (const g of wk.groups) for (const it of g.items) if (!WSEL || WSEL.has(it.service)) items.push(it);
+  const stored = loadWidgetData();
+  const fresh = stored && Date.now() - stored.saved < 6 * 36e5;
+  if (stored) items = stored.items.slice();
+  if (!fresh) {
+    const got = await Promise.race([
+      fetchWidgetFresh().catch(() => null),
+      new Promise((res) => Timer.schedule(12000, false, () => res(null))),
+    ]);
+    if (got && got.length) {
+      const ids = new Set(got.map((x) => x.service + "|" + x.movie.id));
+      items = got.concat(items.filter((x) => !ids.has(x.service + "|" + x.movie.id)));
+    }
   }
+  items = items.filter((it) => !WSEL || WSEL.has(it.service));
   if (param) {
     const P = param.toUpperCase();
     items = items.filter((it) =>
@@ -588,7 +633,7 @@ async function buildWidget() {
   w.refreshAfterDate = new Date(Date.now() + 3 * 36e5);
 
   if (!items.length) {
-    const t = w.addText("Žádné nové filmy");
+    const t = w.addText(loadWidgetData() ? "Žádné nové filmy" : "Otevři jednou aplikaci, aby se načetla data");
     t.textColor = Color.white(); t.font = Font.mediumSystemFont(13);
     return w;
   }
@@ -627,7 +672,7 @@ async function buildWidget() {
   const rows = size === "large" ? 2 : 1;
   const perRow = 4;
   const posterW = 68, posterH = 100;
-  const imgs = await Promise.all(items.map((it) => loadImg(it.movie.poster)));
+  const imgs = await Promise.all(items.map((it) => loadImg(it.movie.poster ? it.movie.poster.replace("/s332/", "/s166/") : null)));
   const logos = await Promise.all(items.map((it) => loadImg((it.movie.icons || {})[it.service])));
   for (let r = 0; r < rows; r++) {
     const row = w.addStack();
@@ -893,10 +938,12 @@ async function runApp() {
     if (upd) wv.evaluateJavaScript(`notice(${JSON.stringify("Nainstalována nová verze " + upd + ". Zavři a spusť znovu.")})`).catch(() => {});
   });
 
+  const appWeeks = [];
   async function sendWeek(offset) {
     try {
       console.log(`5) Načítám týden ${offset}…`);
       const wk = await getWeek(offset);
+      if (offset <= 1) { appWeeks[offset] = wk; saveWidgetData(appWeeks.filter(Boolean)); }
       console.log(`6) Týden ${offset}: ${wk.groups.reduce((n, g) => n + g.items.length, 0)} filmů, chyby: ${wk.errors.length}` + (wk.errors.length ? " – " + wk.errors[0] : ""));
       await wv.evaluateJavaScript(`receive(${JSON.stringify(wk)})`);
     } catch (e) {
@@ -965,9 +1012,17 @@ async function selfUpdate(force) {
 
 // ===================== START =====================
 if (config.runsInWidget) {
-  await selfUpdate(false); // nová verze se projeví při dalším obnovení widgetu
-  const w = await buildWidget();
+  let w;
+  try {
+    w = await buildWidget();
+  } catch (e) {
+    w = new ListWidget();
+    w.backgroundColor = new Color("#121018");
+    const t = w.addText("⚠️ " + String(e.message || e));
+    t.textColor = Color.white(); t.font = Font.systemFont(11);
+  }
   Script.setWidget(w);
+  await selfUpdate(false); // nová verze se projeví při dalším obnovení widgetu
 } else if (args.queryParameters && args.queryParameters.sluzby) {
   await showServicesWindow(null, null);
 } else if (args.queryParameters && args.queryParameters.preview) {
