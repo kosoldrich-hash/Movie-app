@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.5.1";
+const VERSION = "1.6.0";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -354,25 +354,46 @@ function buildSearchQuery(field, icons) {
   }
 }`;
 }
-async function searchMovies(q) {
-  const vars = {
-    country: CONFIG.regions[0] || "CZ", language: CONFIG.language, first: 30, platform: "WEB",
-    filter: { searchQuery: q, objectTypes: ["MOVIE"] }, cz: "CZ", pl: "PL", us: "US",
-  };
+async function searchMovies(q, opts) {
+  opts = opts || {};
+  const browse = !!opts.browse;
+  const countries = browse ? CONFIG.regions : [CONFIG.regions[0] || "CZ"];
+  const baseFilter = browse
+    ? { objectTypes: ["MOVIE"], monetizationTypes: opts.mon && opts.mon.length ? opts.mon : CONFIG.monetization }
+    : { searchQuery: q, objectTypes: ["MOVIE"] };
+  const variants = browse && opts.genres && opts.genres.length
+    ? [{ ...baseFilter, genres: opts.genres }, baseFilter] // záloha bez žánru, žánr se pak dofiltruje v aplikaci
+    : [baseFilter];
   let lastErr;
-  for (const field of ["popularTitles", "searchTitles"]) {
-    for (const icons of [true, false]) {
-      try {
-        const d = await gql(buildSearchQuery(field, icons), vars);
-        const icMap = {};
-        const items = ((d.res && d.res.edges) || [])
-          .filter((e) => e.node && e.node.__typename === "Movie")
-          .map((e) => { const m = normalize(e.node); Object.assign(icMap, m.icons); return m; });
-        return { q, items, icons: icMap };
-      } catch (e) { lastErr = e; console.warn(`Hledání (${field}) selhalo: ${e.message}`); }
+  const icMap = {};
+  const seen = new Set();
+  const items = [];
+  for (const country of countries) {
+    let ok = false;
+    for (const filter of variants) {
+      for (const field of ["popularTitles", "searchTitles"]) {
+        for (const icons of [true, false]) {
+          if (ok) break;
+          try {
+            const d = await gql(buildSearchQuery(field, icons), {
+              country, language: CONFIG.language, first: browse ? 60 : 30, platform: "WEB",
+              filter, cz: "CZ", pl: "PL", us: "US",
+            });
+            for (const e of (d.res && d.res.edges) || []) {
+              if (!e.node || e.node.__typename !== "Movie") continue;
+              const m = normalize(e.node);
+              Object.assign(icMap, m.icons);
+              if (!seen.has(m.id)) { seen.add(m.id); items.push(m); }
+            }
+            ok = true;
+          } catch (e) { lastErr = e; console.warn(`Hledání (${field}) selhalo: ${e.message}`); }
+        }
+      }
+      if (ok) break;
     }
   }
-  throw lastErr;
+  if (!items.length && lastErr) throw lastErr;
+  return { q, items, icons: icMap };
 }
 
 let criterionShortName = null;
@@ -785,6 +806,10 @@ h1{font-size:22px;margin:0 0 8px}
 .empty,.status{color:var(--muted);text-align:center;padding:16px;font-size:13px}
 .err{color:#ff8a8a;font-size:11px;padding:4px 14px;white-space:pre-wrap}
 #sentinel{height:60px}
+#filters{display:none;padding:2px 0 6px}
+#filters .lbl{font-size:11px;color:var(--muted);margin:6px 0 4px;text-transform:uppercase;letter-spacing:.04em}
+#filters .chips{flex-wrap:wrap;overflow:visible}
+.fbtn{margin-top:8px;width:100%;padding:10px;border-radius:10px;border:0;background:var(--acc);color:#111;font-weight:700;font-size:14px}
 .vod{position:relative;display:inline-block;vertical-align:middle;margin-right:3px}
 .vod .logo{margin-right:0}
 .vod:after{content:"$";position:absolute;right:-3px;bottom:-3px;font-size:8px;font-weight:800;background:#f5c518;color:#000;border-radius:50%;width:10px;height:10px;line-height:10px;text-align:center}
@@ -832,7 +857,7 @@ h1{font-size:22px;margin:0 0 8px}
 <header><button id="setbtn" class="gear">⚙️ Moje služby</button><h1>🎬 Nové filmy na streamu <small style="font-size:11px;color:#9a96a8;font-weight:400">v__VERSION__</small></h1>
 <div id="notice" class="err" style="display:none;padding:4px 0 8px;color:#b28cff"></div>
 <input id="q" class="search" type="search" placeholder="🔍 Hledat film – je na streamu?" autocomplete="off" autocorrect="off">
-<div class="chips" id="modes"></div><div class="chips" id="regions"></div><div class="chips" id="services"></div></header>
+<div class="chips" id="modes"></div><div id="filters"></div><div class="chips" id="regions"></div><div class="chips" id="services"></div></header>
 <div id="results" style="display:none"></div><div id="list"></div><div id="status" class="status"><div class="spin"></div>Načítám…</div><div id="sentinel"></div>
 <div id="settings"><h3>Moje streamovací služby</h3>
 <div class="meta">Zaškrtni služby, které používáš. Aplikace i widget pak ukazují jen je. Volba se uloží.</div>
@@ -867,9 +892,38 @@ function okRegion(it){
   if(!fRegion.size)return true;
   if(fRegion.has("CRC")&&it.service==="Criterion Channel")return true;
   return it.service!=="Criterion Channel"&&it.regions.some(r=>fRegion.has(r))}
-function okItem(it){return (it.vod?SHOW_VOD:SHOW_STREAM)&&okRegion(it)&&okSvc(it.service)&&(!fService.size||fService.has(it.service))}
+function okItem(it){return okMovie(it.movie)&&(it.vod?SHOW_VOD:SHOW_STREAM)&&okRegion(it)&&okSvc(it.service)&&(!fService.size||fService.has(it.service))}
 function modeChips(){const M=[["S","📺 Stream",SHOW_STREAM],["V","💲 Video on demand",SHOW_VOD]];
-  document.getElementById("modes").innerHTML=M.map(([k,l,on])=>'<div class="chip'+(on?' on':'')+'" onclick="setMode(\\''+k+'\\')">'+(on?'☑︎ ':'☐ ')+l+'</div>').join("")}
+  const n=fGenres.size+(fImdb?1:0)+(fYear?1:0);
+  document.getElementById("modes").innerHTML=M.map(([k,l,on])=>'<div class="chip'+(on?' on':'')+'" onclick="setMode(\\''+k+'\\')">'+(on?'☑︎ ':'☐ ')+l+'</div>').join("")
+   +'<div class="chip'+(n||fOpen?' on':'')+'" onclick="toggleFilters()">🎚 Filtry'+(n?' ('+n+')':'')+'</div>'}
+// ---- filtry: žánr, IMDb, rok
+const GENRE_LIST=[["Action","Akční","act"],["Comedy","Komedie","cmy"],["Drama","Drama","drm"],["Thriller","Thriller","trl"],["Horror","Horor","hrr"],["Sci-Fi","Sci-fi","scf"],["Fantasy","Fantasy","fnt"],["Crime","Krimi","crm"],["Romance","Romantický","rma"],["Animation","Animovaný","ani"],["Documentary","Dokument","doc"],["Family","Rodinný","fml"],["History","Historický","hst"],["War","Válečný","war"],["Western","Western","wsn"],["Music","Hudební","msc"],["Sport","Sport","spt"],["European","Evropský","eur"]];
+const GENRE_ALIAS={akce:"act",akcni:"act",action:"act",komedie:"cmy",comedy:"cmy",drama:"drm",thriller:"trl",horor:"hrr",horror:"hrr",scifi:"scf","sci-fi":"scf",fantasy:"fnt",krimi:"crm",crime:"crm",romanticky:"rma",romance:"rma",romanticke:"rma",animovany:"ani",animace:"ani",animation:"ani",dokument:"doc",dokumentarni:"doc",documentary:"doc",rodinny:"fml",family:"fml",historicky:"hst",history:"hst",valecny:"war",war:"war",western:"wsn",hudebni:"msc",music:"msc",sport:"spt",sportovni:"spt"};
+function genreCode(v){const k=v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g,"");return GENRE_ALIAS[k]||null}
+let fGenres=new Set(),fImdb=0,fYear=0,fOpen=false;
+function okMovie(m){if(fGenres.size&&!m.genres.some(g=>fGenres.has(g)))return false;if(fImdb&&!((m.imdb||0)>=fImdb))return false;if(fYear&&!((m.year||0)>=fYear))return false;return true}
+function toggleFilters(){fOpen=!fOpen;renderFilters();modeChips()}
+function renderFilters(){const F=document.getElementById("filters");F.style.display=fOpen?"block":"none";if(!fOpen)return;
+  const chip=(on,l,js)=>'<div class="chip'+(on?' on':'')+'" onclick="'+js+'">'+l+'</div>';
+  F.innerHTML='<div class="lbl">Žánr</div><div class="chips">'+GENRE_LIST.map(([en,cz])=>chip(fGenres.has(en),(fGenres.has(en)?'☑︎ ':'☐ ')+cz,"togG(\\'"+en+"\\')")).join("")+'</div>'
+   +'<div class="lbl">IMDb hodnocení</div><div class="chips">'+[[0,"Vše"],[6,"6+"],[7,"7+"],[8,"8+"]].map(([v,l])=>chip(fImdb===v,l,"setImdb("+v+")")).join("")+'</div>'
+   +'<div class="lbl">Rok vydání</div><div class="chips">'+[[0,"Vše"],[2020,"2020+"],[2010,"2010+"],[2000,"2000+"],[1990,"1990+"]].map(([v,l])=>chip(fYear===v,l,"setYear("+v+")")).join("")+'</div>'
+   +'<button class="fbtn" onclick="browseFilters()">🔍 Najít filmy podle filtrů</button>'
+   +((fGenres.size||fImdb||fYear)?'<button class="fbtn" style="background:#2a2735;color:#fff" onclick="clearFilters()">Zrušit filtry</button>':'')}
+function applyFilters(){renderFilters();modeChips();render();renderSearch()}
+function togG(g){if(fGenres.has(g))fGenres.delete(g);else fGenres.add(g);applyFilters()}
+function setImdb(v){fImdb=v;applyFilters()}
+function setYear(v){fYear=v;applyFilters()}
+function clearFilters(){fGenres=new Set();fImdb=0;fYear=0;applyFilters()}
+function curMon(){const m=[];if(SHOW_STREAM)m.push("FLATRATE","FREE","ADS");if(SHOW_VOD)m.push("RENT","BUY");return m.length?m:["FLATRATE"]}
+function startSearch(key,label,payload){sq=key;showResults(true);document.getElementById("results").innerHTML='<div class="spin"></div>';send(Object.assign({type:"search",q:key},payload));searchLabel=label}
+let searchLabel="";
+function browseFilters(){const codes=GENRE_LIST.filter(([en])=>fGenres.has(en)).map(x=>x[2]);fOpen=false;renderFilters();modeChips();
+  startSearch("#filtry","Filmy podle filtrů",{browse:true,genres:codes,mon:curMon()})}
+function closeResults(){sq="";lastSearch=null;document.getElementById("q").value="";showResults(false)}
+function showResults(on){const R=document.getElementById("results"),L=document.getElementById("list"),S=document.getElementById("status"),SV=document.getElementById("services");
+  R.style.display=on?"":"none";L.style.display=on?"none":"";S.style.display=on?"none":"";SV.style.display=on?"none":""}
 function setMode(k){if(k==="S")SHOW_STREAM=!SHOW_STREAM;else SHOW_VOD=!SHOW_VOD;modeChips();
   send({type:"mode",showStream:SHOW_STREAM,showVod:SHOW_VOD});
   if(searching())renderSearch();else resetWeeks()}
@@ -920,19 +974,20 @@ function openM(id,svc,date){const m=movies[id];
 function closeModal(){document.getElementById("modal").style.display="none";document.body.style.overflow=""}
 let sq="",st=null,lastSearch=null;
 function searching(){return sq.length>=2}
-document.getElementById("q").addEventListener("input",e=>{clearTimeout(st);const v=e.target.value.trim();sq=v;
-  const R=document.getElementById("results"),L=document.getElementById("list"),S=document.getElementById("status"),SV=document.getElementById("services");
-  if(v.length<2){R.style.display="none";L.style.display="";S.style.display="";SV.style.display="";lastSearch=null;return}
-  R.style.display="";L.style.display="none";S.style.display="none";SV.style.display="none";
-  R.innerHTML='<div class="spin"></div>';st=setTimeout(()=>send({type:"search",q:v}),450)});
+document.getElementById("q").addEventListener("input",e=>{clearTimeout(st);const v=e.target.value.trim();sq=v;searchLabel="";
+  if(v.length<2){showResults(false);lastSearch=null;return}
+  showResults(true);document.getElementById("results").innerHTML='<div class="spin"></div>';
+  const g=genreCode(v);
+  st=setTimeout(()=>{if(g){const en=(GENRE_LIST.find(x=>x[2]===g)||[])[1];searchLabel="Žánr: "+en;send({type:"search",q:v,browse:true,genres:[g],mon:curMon()})}else send({type:"search",q:v})},450)});
 function searchResults(r){if(r.q!==sq)return;Object.assign(ICONS,r.icons||{});lastSearch=r;renderSearch()}
 function renderSearch(){const r=lastSearch;if(!r)return;
   const R=document.getElementById("results");
   if(r.error){R.innerHTML='<div class="err">⚠️ '+esc(r.error)+'</div>';return}
   const regs=fRegion.size?REGS():null,reg=null;
-  const items=regs?r.items.filter(m=>regs.some(g=>A(m,g).length||V(m,g).length)):r.items;
-  if(!items.length){R.innerHTML='<div class="empty">'+(regs&&r.items.length?'Nalezené filmy nejsou na streamu v '+regs.map(g=>FLAGS[g]).join(" "):'Nic nenalezeno')+'</div>';return}
-  R.innerHTML=items.map(m=>{movies[m.id]=m;const any=A(m,"CZ").length||A(m,"PL").length||A(m,"US").length||V(m,"CZ").length||V(m,"PL").length;
+  const items=(regs?r.items.filter(m=>regs.some(g=>A(m,g).length||V(m,g).length)):r.items).filter(okMovie);
+  const head='<div class="meta" style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 8px"><span>'+esc(searchLabel||"Výsledky hledání")+' · '+items.length+'</span><span class="chip" onclick="closeResults()">✕ Zavřít</span></div>';
+  if(!items.length){R.innerHTML=head+'<div class="empty">'+(regs&&r.items.length?'Nalezené filmy nejsou na streamu v '+regs.map(g=>FLAGS[g]).join(" "):'Nic nenalezeno')+'</div>';return}
+  R.innerHTML=head+items.map(m=>{movies[m.id]=m;const any=A(m,"CZ").length||A(m,"PL").length||A(m,"US").length||V(m,"CZ").length||V(m,"PL").length;
     return '<div class="card" onclick="openM(\\''+m.id+'\\')"><img loading="lazy" src="'+esc(m.poster||"")+'"><div>'
     +'<div class="t">'+esc(m.title)+'</div>'
     +'<div class="meta">'+(m.imdb?'<span class="imdb">IMDb '+m.imdb.toFixed(1)+'</span>':'')+esc([m.year,m.genres.slice(0,2).join(", ")].filter(Boolean).join(" · "))+'</div>'
@@ -1053,7 +1108,7 @@ async function runApp() {
     }
     else if (msg.type === "search") {
       let r;
-      try { r = await searchMovies(msg.q); }
+      try { r = await searchMovies(msg.q, { browse: msg.browse, genres: msg.genres, mon: msg.mon }); }
       catch (e) { r = { q: msg.q, items: [], error: String(e.message || e) }; }
       await wv.evaluateJavaScript(`searchResults(${JSON.stringify(r)})`);
     }
