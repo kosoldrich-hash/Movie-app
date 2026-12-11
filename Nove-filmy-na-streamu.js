@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.2.4";
+const VERSION = "1.3.0";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -182,22 +182,31 @@ function loadPrefs() {
 }
 function savePrefs(p) { fm.writeString(PREFS_FILE, JSON.stringify(p)); }
 
+// Půjčovny/obchody (jednotlivé filmy k zapůjčení nebo koupi)
+const STORE_RE = /^(amazon video|apple tv|apple itunes|itunes|google play( movies)?|microsoft store|rakuten tv|youtube|chili|sky store|vudu|fandango( at home)?|o2 tv videotéka|kinobox|aerovod|dafilms|cineman|player\.pl|ipla)$/i;
+function isStore(x) {
+  if (Array.isArray(x.monetizationTypes) && x.monetizationTypes.length) {
+    const t = x.monetizationTypes;
+    return !t.some((m) => ["FLATRATE", "FREE", "ADS"].includes(m)) && t.some((m) => ["RENT", "BUY"].includes(m));
+  }
+  return STORE_RE.test(x.clearName || x.name || "");
+}
 async function fetchPackages() {
-  const c = cacheGet("packages-v4", 24 * 7);
+  const c = cacheGet("packages-v5", 24 * 7);
   if (c) return c;
   const out = {};
   for (const country of ["CZ", "PL", "US"]) {
     let list = [];
-    for (const icons of [true, false]) {
+    for (const fields of ["clearName icon monetizationTypes", "clearName icon", "clearName"]) {
       try {
         const d = await gql(
-          `query P($country: Country!, $platform: Platform!) { packages(country: $country, platform: $platform) { clearName ${icons ? "icon" : ""} } }`,
+          `query P($country: Country!, $platform: Platform!) { packages(country: $country, platform: $platform) { ${fields} } }`,
           { country, platform: "WEB" });
         const m = new Map();
         for (const x of d.packages || []) {
           const n = canon(x.clearName), ic = iconUrl(x);
           if (!n) continue;
-          if (!m.has(n) || (n === x.clearName && ic)) m.set(n, { name: n, icon: ic || (m.get(n) || {}).icon || null });
+          if (!m.has(n) || (n === x.clearName && ic)) m.set(n, { name: n, icon: ic || (m.get(n) || {}).icon || null, store: isStore(x) });
         }
         list = [...m.values()];
         break;
@@ -206,7 +215,7 @@ async function fetchPackages() {
     if (country === "US") list = list.filter((x) => /criterion/i.test(x.name));
     out[country] = list;
   }
-  if (out.CZ.length || out.PL.length) cacheSet("packages-v4", out);
+  if (out.CZ.length || out.PL.length) cacheSet("packages-v5", out);
   return out;
 }
 
@@ -220,12 +229,18 @@ async function showServicesWindow(seen, icons) {
   const prefs = loadPrefs();
   const all = new Set();
   const lists = {};
+  const storeFlags = {};
   for (const r of ["CZ", "PL", "US"]) {
-    const main = [...new Set(seen[r] || [])].sort((a, b) => a.localeCompare(b));
-    const other = (pk[r] || []).map((x) => x.name).filter((n) => !main.includes(n)).sort((a, b) => a.localeCompare(b));
+    const isSt = (n) => (pk[r] || []).some((x) => x.name === n && x.store) || STORE_RE.test(n);
+    for (const x of pk[r] || []) if (r !== "US" && (x.store || STORE_RE.test(x.name))) (storeFlags[x.name] = storeFlags[x.name] || []).push(FLAGS[r]);
+    for (const n of (seen.rent && seen.rent[r]) || []) if (r !== "US") { storeFlags[n] = storeFlags[n] || []; if (!storeFlags[n].includes(FLAGS[r])) storeFlags[n].push(FLAGS[r]); }
+    const main = [...new Set(seen[r] || [])].filter((n) => !isSt(n)).sort((a, b) => a.localeCompare(b));
+    const other = (pk[r] || []).map((x) => x.name).filter((n) => !main.includes(n) && !isSt(n)).sort((a, b) => a.localeCompare(b));
     lists[r] = { main, other };
     main.concat(other).forEach((n) => all.add(n));
   }
+  const stores = Object.keys(storeFlags).sort((a, b) => a.localeCompare(b));
+  stores.forEach((n) => all.add(n));
   (prefs.services || []).forEach((n) => all.add(n));
   let sel = prefs.services ? new Set(prefs.services) : new Set(all);
 
@@ -243,6 +258,23 @@ async function showServicesWindow(seen, icons) {
     const b2 = btns.addButton("⬜️ Zrušit vše"); b2.onTap = () => { sel = new Set(); build(); };
     t.addRow(btns);
     const names = { CZ: "🇨🇿 Česko", PL: "🇵🇱 Polsko", US: "🇺🇸 USA" };
+    const addRow = (n, label) => {
+      const row = new UITableRow();
+      row.height = 44;
+      row.dismissOnSelect = false;
+      const chk = row.addText(sel.has(n) ? "☑️" : "⬜️");
+      chk.widthWeight = 10;
+      if (icons[n]) {
+        const im = row.addImageAtURL(icons[n]);
+        im.widthWeight = 10;
+      } else {
+        row.addText("").widthWeight = 10;
+      }
+      const tx = row.addText(label || n);
+      tx.widthWeight = 80;
+      row.onSelect = () => { if (sel.has(n)) sel.delete(n); else sel.add(n); build(); };
+      t.addRow(row);
+    };
     for (const r of ["CZ", "PL", "US"]) {
       const { main, other } = lists[r];
       if (!main.length && !other.length) continue;
@@ -250,31 +282,22 @@ async function showServicesWindow(seen, icons) {
       sec.isHeader = true;
       sec.addText(names[r]).titleFont = Font.boldSystemFont(15);
       t.addRow(sec);
-      const addRow = (n) => {
-        const row = new UITableRow();
-        row.height = 44;
-        row.dismissOnSelect = false;
-        const chk = row.addText(sel.has(n) ? "☑️" : "⬜️");
-        chk.widthWeight = 10;
-        if (icons[n]) {
-          const im = row.addImageAtURL(icons[n]);
-          im.widthWeight = 10;
-        } else {
-          row.addText("").widthWeight = 10;
-        }
-        const tx = row.addText(n);
-        tx.widthWeight = 80;
-        row.onSelect = () => { if (sel.has(n)) sel.delete(n); else sel.add(n); build(); };
-        t.addRow(row);
-      };
-      main.forEach(addRow);
+      main.forEach((n) => addRow(n));
       if (other.length) {
         const sub = new UITableRow();
         sub.addText("Další služby v této zemi").titleColor = Color.gray();
         sub.height = 34;
         t.addRow(sub);
-        other.forEach(addRow);
+        other.forEach((n) => addRow(n));
       }
+    }
+    if (stores.length) {
+      const sec = new UITableRow();
+      sec.isHeader = true; sec.height = 54;
+      const c = sec.addText("🛒 Obchody a půjčovny", "Filmy k zapůjčení nebo koupi. Ukazují se v detailu filmu.");
+      c.titleFont = Font.boldSystemFont(15); c.subtitleFont = Font.systemFont(11);
+      t.addRow(sec);
+      for (const n of stores) addRow(n, `${n}  ${storeFlags[n].join("")}`);
     }
     t.reload();
   };
@@ -371,6 +394,17 @@ function services(offers, icons) {
   }
   return [...s];
 }
+function rentals(offers, icons) {
+  const s = new Set();
+  for (const o of offers || []) if ((o.monetizationType === "RENT" || o.monetizationType === "BUY") && o.package) {
+    const n = canon(o.package.clearName);
+    if (!n) continue;
+    s.add(n);
+    const u = iconUrl(o.package);
+    if (u && icons && !icons[n]) icons[n] = u;
+  }
+  return [...s];
+}
 function normalize(node) {
   const c = node.content || {};
   const credits = c.credits || [];
@@ -398,13 +432,14 @@ function normalize(node) {
       PL: pl,
       US: us.filter((n) => /criterion/i.test(n)),
     },
+    rent: { CZ: rentals(node.offCZ, icons), PL: rentals(node.offPL, icons) },
     icons,
   };
 }
 
 // Načte nové filmy pro jeden den a jednu "zemi" (CZ, PL, nebo CRC = Criterion US)
 async function fetchDay(region, date) {
-  const key = `v5_${region}_${date}_${CONFIG.monetization.join("-")}`;
+  const key = `v6_${region}_${date}_${CONFIG.monetization.join("-")}`;
   const isToday = date === ymd(new Date());
   const cached = cacheGet(key, isToday ? CONFIG.cacheHoursToday : null);
   if (cached) return cached;
@@ -760,6 +795,7 @@ function render(){
   document.getElementById("list").innerHTML=h}
 function openM(id,svc,date){const m=movies[id];
   const av=["CZ","PL","US"].map(r=>A(m,r).length?'<div>'+FLAGS[r]+' '+A(m,r).map(n=>'<span class="s">'+(ICONS[n]?logo(n):'')+esc(n)+'</span>').join("")+'</div>':'').join("")||'<div style="color:#9a96a8">'+(SEL?'Není na tvých službách':'Momentálně nikde na předplatném')+'</div>';
+  const rentHtml=m.rent?["CZ","PL"].map(r=>{const l=(m.rent[r]||[]).filter(okSvc);return l.length?'<div>'+FLAGS[r]+' '+l.map(n=>'<span class="s">'+(ICONS[n]?logo(n):'')+esc(n)+'</span>').join("")+'</div>':''}).join(""):"";
   document.getElementById("mbody").innerHTML=
    '<div class="bwrap"><img class="banner" src="'+esc(m.backdrop||m.posterLarge||"")+'"></div><div class="body"><div class="top">'
    +(m.posterLarge?'<img src="'+esc(m.posterLarge)+'">':'')+'<div><h3>'+esc(m.title)+'</h3><div class="meta">'+esc([m.year,m.runtime?m.runtime+" min":null].filter(Boolean).join(" · "))+'</div>'
@@ -771,6 +807,7 @@ function openM(id,svc,date){const m=movies[id];
    +(m.genres.length?'<div class="row"><b>Žánr</b>'+esc(m.genres.join(", "))+'</div>':'')
    +(svc?'<div class="row"><b>Nově na</b>'+esc(svc)+' · '+fmtD(date)+'</div>':'')
    +'<div class="av"><div style="color:#9a96a8;font-size:12px">KDE JE K DISPOZICI (předplatné/zdarma)</div>'+av+'</div>'
+   +(rentHtml?'<div class="av"><div style="color:#9a96a8;font-size:12px">🛒 K PŮJČENÍ / KOUPI</div>'+rentHtml+'</div>':'')
    +'<div class="btns">'+(m.imdbId?'<button class="b-imdb" onclick="send({type:\\'open\\',url:\\'https://www.imdb.com/title/'+m.imdbId+'/\\'})">IMDb</button>':'')
    +(m.jw?'<button class="b-jw" onclick="send({type:\\'open\\',url:'+esc(JSON.stringify(m.jw)).replace(/"/g,"&quot;")+'})">JustWatch</button>':'')+'</div></div>';
   const md=document.getElementById("modal");md.style.display="block";md.scrollTop=0;document.body.style.overflow="hidden"}
@@ -817,7 +854,10 @@ function renderSettings(){if(document.getElementById("settings").style.display!=
     if(other.length)h+='<div class="sub">Další služby v této zemi</div>'+other.map(row).join("")}
   if(!PK)h+='<div class="status"><div class="spin"></div>Načítám seznam služeb…</div>';
   document.getElementById("slist").innerHTML=h}
-document.getElementById("setbtn").addEventListener("click",()=>{const seen=seenNames(),o={};for(const r in seen)o[r]=[...seen[r]];send({type:"settings",seen:o,icons:ICONS})});
+document.getElementById("setbtn").addEventListener("click",()=>{const seen=seenNames(),o={};for(const r in seen)o[r]=[...seen[r]];
+  const rent={CZ:new Set(),PL:new Set()};const addR=m=>{if(m.rent)for(const r of ["CZ","PL"])for(const n of m.rent[r]||[])rent[r].add(n)};
+  for(const w of weeks)for(const g of w.groups)for(const it of g.items)addR(it.movie);if(lastSearch)lastSearch.items.forEach(addR);
+  o.rent={CZ:[...rent.CZ],PL:[...rent.PL]};send({type:"settings",seen:o,icons:ICONS})});
 document.getElementById("slist").addEventListener("change",e=>{const n=e.target.dataset.n;if(n==null)return;if(!draft)draft=new Set(allNames());if(e.target.checked)draft.add(n);else draft.delete(n);renderSettings()});
 document.getElementById("sall").addEventListener("click",()=>{draft=null;renderSettings()});
 document.getElementById("snone").addEventListener("click",()=>{draft=new Set();renderSettings()});
