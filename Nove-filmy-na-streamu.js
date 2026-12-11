@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.4.3";
+const VERSION = "1.4.4";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -837,7 +837,7 @@ const ICONS={};
 let SEL=null,SHOW_STREAM=true,SHOW_VOD=false;
 function okSvc(n){return !SEL||SEL.has(n)}
 // filtr země a služeb platí i pro ikony v kartě a v detailu filmu
-function REGS(){return fRegion==="CZ"?["CZ"]:fRegion==="PL"?["PL"]:fRegion==="CRC"?["US"]:["CZ","PL","US"]}
+function REGS(){if(!fRegion.size)return ["CZ","PL","US"];return [...fRegion].map(k=>k==="CRC"?"US":k)}
 function okF(n){return searching()||!fService.size||fService.has(n)}
 function A(m,r){return SHOW_STREAM&&REGS().includes(r)?m.avail[r].filter(n=>okSvc(n)&&okF(n)):[]}
 function V(m,r){return SHOW_VOD&&REGS().includes(r)&&m.rent&&m.rent[r]?m.rent[r].filter(okSvc):[]}
@@ -846,7 +846,7 @@ function logo(n,cls){const u=ICONS[n];return u?'<img class="logo'+(cls?' '+cls:'
 function availRow(m,only){let h="";for(const r of (only?[only]:["CZ","PL","US"])){const l=A(m,r),v=V(m,r).filter(n=>!l.includes(n));if(!l.length&&!v.length)continue;
   h+='<span class="g"><span class="f">'+FLAGS[r]+'</span>'+l.slice(0,5).map(n=>logo(n)).join("")+(l.length>5?'<span class="meta">+'+(l.length-5)+'</span>':'')+v.slice(0,4).map(vodLogo).join("")+'</span>'}
   return h?'<div class="avl">'+h+'</div>':''}
-const weeks=[];let loading=true,done=false,fRegion="ALL";let fService=new Set();const movies={};
+const weeks=[];let loading=true,done=false;let fRegion=new Set();let fService=new Set();const movies={};
 let __q=[],__w=null;
 function send(m){const s=JSON.stringify(m);if(__w){const w=__w;__w=null;w(s)}else __q.push(s)}
 window.__next=function(cb){if(__q.length)cb(__q.shift());else __w=cb};
@@ -854,16 +854,17 @@ function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","
 function fmtD(s){const [y,m,d]=s.split("-");return (+d)+". "+(+m)+"."}
 function flags(m){let s="";if(A(m,"CZ").length)s+=FLAGS.CZ;if(A(m,"PL").length)s+=FLAGS.PL;if(A(m,"US").length)s+=FLAGS.US+'<small style="font-size:10px;letter-spacing:0;color:#9a96a8"> CC</small>';return s}
 function okRegion(it){
-  if(fRegion==="CRC"&&it.service!=="Criterion Channel")return false;
-  if((fRegion==="CZ"||fRegion==="PL")&&!it.regions.includes(fRegion))return false;return true}
+  if(!fRegion.size)return true;
+  if(fRegion.has("CRC")&&it.service==="Criterion Channel")return true;
+  return it.service!=="Criterion Channel"&&it.regions.some(r=>fRegion.has(r))}
 function okItem(it){return okRegion(it)&&okSvc(it.service)&&(!fService.size||fService.has(it.service))}
 function chips(){
   const R=[["ALL","Vše"],["CZ","🇨🇿 Česko"],["PL","🇵🇱 Polsko"],["CRC","🇺🇸 Criterion"]];
-  document.getElementById("regions").innerHTML=R.map(([k,l])=>'<div class="chip'+(fRegion===k?' on':'')+'" onclick="setR(\\''+k+'\\')">'+l+'</div>').join("");
+  document.getElementById("regions").innerHTML=R.map(([k,l])=>'<div class="chip'+((k==="ALL"?!fRegion.size:fRegion.has(k))?' on':'')+'" onclick="setR(\\''+k+'\\')">'+(k==="ALL"?'':(fRegion.has(k)?'☑︎ ':'☐ '))+l+'</div>').join("");
   const cnt={};for(const w of weeks)for(const g of w.groups)for(const it of g.items)if(okRegion(it)&&okSvc(it.service))cnt[g.service]=(cnt[g.service]||0)+1;
   const svcs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
   document.getElementById("services").innerHTML=['<div class="chip'+(!fService.size?' on':'')+'" onclick="setS(\\'ALL\\')">Všechny služby</div>'].concat(svcs.map(s=>'<div class="chip'+(fService.has(s)?' on':'')+'" onclick="setS('+esc(JSON.stringify(s)).replace(/"/g,"&quot;")+')">'+(fService.has(s)?'☑︎ ':'☐ ')+(ICONS[s]?logo(s):'')+esc(s)+' <span style="opacity:.6">'+cnt[s]+'</span></div>')).join("")}
-function setR(k){fRegion=k;fService=new Set();render();renderSearch()}
+function setR(k){if(k==="ALL")fRegion=new Set();else if(fRegion.has(k))fRegion.delete(k);else fRegion.add(k);render();renderSearch()}
 function setS(s){if(s==="ALL")fService=new Set();else if(fService.has(s))fService.delete(s);else fService.add(s);render()}
 function render(){
   chips();let h="";
@@ -913,9 +914,9 @@ function searchResults(r){if(r.q!==sq)return;Object.assign(ICONS,r.icons||{});la
 function renderSearch(){const r=lastSearch;if(!r)return;
   const R=document.getElementById("results");
   if(r.error){R.innerHTML='<div class="err">⚠️ '+esc(r.error)+'</div>';return}
-  const reg=fRegion==="CRC"?"US":fRegion==="ALL"?null:fRegion;
-  const items=reg?r.items.filter(m=>A(m,reg).length||V(m,reg).length):r.items;
-  if(!items.length){R.innerHTML='<div class="empty">'+(reg&&r.items.length?'Nalezené filmy nejsou na streamu v '+FLAGS[reg]+(reg==="US"?' (Criterion)':''):'Nic nenalezeno')+'</div>';return}
+  const regs=fRegion.size?REGS():null,reg=null;
+  const items=regs?r.items.filter(m=>regs.some(g=>A(m,g).length||V(m,g).length)):r.items;
+  if(!items.length){R.innerHTML='<div class="empty">'+(regs&&r.items.length?'Nalezené filmy nejsou na streamu v '+regs.map(g=>FLAGS[g]).join(" "):'Nic nenalezeno')+'</div>';return}
   R.innerHTML=items.map(m=>{movies[m.id]=m;const any=A(m,"CZ").length||A(m,"PL").length||A(m,"US").length||V(m,"CZ").length||V(m,"PL").length;
     return '<div class="card" onclick="openM(\\''+m.id+'\\')"><img loading="lazy" src="'+esc(m.poster||"")+'"><div>'
     +'<div class="t">'+esc(m.title)+'</div>'
