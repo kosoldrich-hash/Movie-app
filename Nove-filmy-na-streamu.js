@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.4.2";
+const VERSION = "1.4.3";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -836,8 +836,11 @@ const FLAGS={CZ:"🇨🇿",PL:"🇵🇱",US:"🇺🇸"};
 const ICONS={};
 let SEL=null,SHOW_STREAM=true,SHOW_VOD=false;
 function okSvc(n){return !SEL||SEL.has(n)}
-function A(m,r){return SHOW_STREAM?m.avail[r].filter(okSvc):[]}
-function V(m,r){return SHOW_VOD&&m.rent&&m.rent[r]?m.rent[r].filter(okSvc):[]}
+// filtr země a služeb platí i pro ikony v kartě a v detailu filmu
+function REGS(){return fRegion==="CZ"?["CZ"]:fRegion==="PL"?["PL"]:fRegion==="CRC"?["US"]:["CZ","PL","US"]}
+function okF(n){return searching()||!fService.size||fService.has(n)}
+function A(m,r){return SHOW_STREAM&&REGS().includes(r)?m.avail[r].filter(n=>okSvc(n)&&okF(n)):[]}
+function V(m,r){return SHOW_VOD&&REGS().includes(r)&&m.rent&&m.rent[r]?m.rent[r].filter(okSvc):[]}
 function vodLogo(n){return '<span class="vod" title="'+esc(n)+'">'+(ICONS[n]?logo(n):'<span class="lbadge">'+esc(n)+'</span>')+'</span>'}
 function logo(n,cls){const u=ICONS[n];return u?'<img class="logo'+(cls?' '+cls:'')+'" src="'+esc(u)+'" alt="'+esc(n)+'">':'<span class="lbadge">'+esc(n)+'</span>'}
 function availRow(m,only){let h="";for(const r of (only?[only]:["CZ","PL","US"])){const l=A(m,r),v=V(m,r).filter(n=>!l.includes(n));if(!l.length&&!v.length)continue;
