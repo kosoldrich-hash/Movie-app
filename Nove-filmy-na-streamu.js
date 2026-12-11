@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.1.6";
+const VERSION = "1.2.0";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -166,6 +166,36 @@ async function gqlNewTitles(vars) {
     }
   }
   throw lastErr;
+}
+
+// ---------- Moje služby (uložená volba) ----------
+const PREFS_FILE = fm.joinPath(fm.documentsDirectory(), "nove-filmy-prefs.json");
+function loadPrefs() {
+  try { if (fm.fileExists(PREFS_FILE)) return JSON.parse(fm.readString(PREFS_FILE)); } catch (e) {}
+  return { services: null }; // null = všechny služby
+}
+function savePrefs(p) { fm.writeString(PREFS_FILE, JSON.stringify(p)); }
+
+async function fetchPackages() {
+  const c = cacheGet("packages-v1", 24 * 7);
+  if (c) return c;
+  const out = {};
+  for (const country of ["CZ", "PL", "US"]) {
+    let list = [];
+    for (const icons of [true, false]) {
+      try {
+        const d = await gql(
+          `query P($country: Country!, $platform: Platform!) { packages(country: $country, platform: $platform) { clearName ${icons ? "icon" : ""} } }`,
+          { country, platform: "WEB" });
+        list = (d.packages || []).map((x) => ({ name: x.clearName, icon: iconUrl(x) }));
+        break;
+      } catch (e) { console.warn(`Seznam služeb ${country}: ${e.message}`); }
+    }
+    if (country === "US") list = list.filter((x) => /criterion/i.test(x.name));
+    out[country] = list;
+  }
+  if (out.CZ.length || out.PL.length) cacheSet("packages-v1", out);
+  return out;
 }
 
 // ---------- Vyhledávání ----------
@@ -376,11 +406,13 @@ function darken(image) {
   return ctx.getImage();
 }
 
+let WSEL = null; // vybrané služby pro widget
+function availFor(m, r) { return m.avail[r].filter((n) => !WSEL || WSEL.has(n)); }
 function flagsFor(m) {
   let s = "";
-  if (m.avail.CZ.length) s += FLAGS.CZ;
-  if (m.avail.PL.length) s += FLAGS.PL;
-  if (m.avail.US.length) s += FLAGS.US;
+  if (availFor(m, "CZ").length) s += FLAGS.CZ;
+  if (availFor(m, "PL").length) s += FLAGS.PL;
+  if (availFor(m, "US").length) s += FLAGS.US;
   return s;
 }
 
@@ -388,11 +420,13 @@ async function buildWidget() {
   const size = config.widgetFamily || "large";
   const param = (args.widgetParameter || "").trim();
   const count = { small: 1, medium: 4, large: 8 }[size] || 8;
+  const prefs = loadPrefs();
+  WSEL = prefs.services ? new Set(prefs.services) : null;
 
   let items = [];
   for (let off = 0; off < 3 && items.length < count; off++) {
     const wk = await getWeek(off);
-    for (const g of wk.groups) for (const it of g.items) items.push(it);
+    for (const g of wk.groups) for (const it of g.items) if (!WSEL || WSEL.has(it.service)) items.push(it);
   }
   if (param) {
     const P = param.toUpperCase();
@@ -518,6 +552,16 @@ h1{font-size:22px;margin:0 0 8px}
 .empty,.status{color:var(--muted);text-align:center;padding:16px;font-size:13px}
 .err{color:#ff8a8a;font-size:11px;padding:4px 14px;white-space:pre-wrap}
 #sentinel{height:60px}
+.gear{position:absolute;top:12px;right:12px;background:var(--card);color:#ddd;border:1px solid #2a2735;border-radius:16px;padding:5px 10px;font-size:13px}
+#settings{position:fixed;inset:0;background:var(--bg);z-index:25;overflow-y:auto;display:none;padding:14px 14px 90px}
+#settings h3{margin:4px 0 4px;font-size:20px}
+#settings h4{margin:18px 0 6px;font-size:13px;color:var(--acc);text-transform:uppercase;letter-spacing:.04em}
+#settings .sub{color:var(--muted);font-size:12px;margin:10px 0 4px}
+.srow{display:flex;align-items:center;gap:8px;padding:9px 10px;background:var(--card);border-radius:10px;margin-bottom:5px;font-size:15px}
+.srow input{width:20px;height:20px;accent-color:#b28cff;margin:0}
+.sbar{position:fixed;left:0;right:0;bottom:0;padding:10px 14px 24px;background:rgba(15,14,20,.95);display:flex;gap:8px;z-index:26}
+.sbar button{flex:1;padding:12px;border-radius:10px;border:0;font-weight:600;font-size:14px;background:#2a2735;color:#fff}
+.sbar button.pri{background:var(--acc);color:#111}
 .search{width:100%;margin:0 0 8px;padding:9px 12px;border-radius:10px;border:1px solid #2a2735;background:var(--card);color:#fff;font-size:16px;outline:none}
 .search:focus{border-color:var(--acc)}
 #results{padding:4px 14px}
@@ -549,19 +593,26 @@ h1{font-size:22px;margin:0 0 8px}
 #modal .btns button{flex:1;padding:11px;border-radius:10px;border:0;font-weight:600;font-size:14px}
 .b-imdb{background:#f5c518;color:#000}.b-jw{background:#2a2735;color:#fff}
 </style></head><body>
-<header><h1>🎬 Nové filmy na streamu <small style="font-size:11px;color:#9a96a8;font-weight:400">v__VERSION__</small></h1>
+<header><button id="setbtn" class="gear">⚙️ Moje služby</button><h1>🎬 Nové filmy na streamu <small style="font-size:11px;color:#9a96a8;font-weight:400">v__VERSION__</small></h1>
 <div id="notice" class="err" style="display:none;padding:4px 0 8px;color:#b28cff"></div>
 <input id="q" class="search" type="search" placeholder="🔍 Hledat film – je na streamu?" autocomplete="off" autocorrect="off">
 <div class="chips" id="regions"></div><div class="chips" id="services"></div></header>
 <div id="results" style="display:none"></div><div id="list"></div><div id="status" class="status"><div class="spin"></div>Načítám…</div><div id="sentinel"></div>
+<div id="settings"><h3>Moje streamovací služby</h3>
+<div class="meta">Zaškrtni služby, které používáš. Aplikace i widget pak ukazují jen je. Volba se uloží.</div>
+<div id="slist"></div>
+<div class="sbar" id="sbar"><button id="sall">Vybrat vše</button><button id="snone">Zrušit vše</button><button id="ssave" class="pri">Uložit</button></div></div>
 <div id="modal"><button class="close" onclick="closeModal()">✕</button><div id="mbody"></div></div>
 <script>
 window.onerror=function(msg,src,line){const e=document.getElementById("status");if(e)e.innerHTML+='<div class="err">JS chyba: '+String(msg).replace(/</g,"&lt;")+' (ř. '+line+')</div>';};
 function notice(t){const n=document.getElementById("notice");n.textContent=t;n.style.display="block"}
 const FLAGS={CZ:"🇨🇿",PL:"🇵🇱",US:"🇺🇸"};
 const ICONS={};
+let SEL=null;
+function okSvc(n){return !SEL||SEL.has(n)}
+function A(m,r){return m.avail[r].filter(okSvc)}
 function logo(n,cls){const u=ICONS[n];return u?'<img class="logo'+(cls?' '+cls:'')+'" src="'+esc(u)+'" alt="'+esc(n)+'">':'<span class="lbadge">'+esc(n)+'</span>'}
-function availRow(m,only){let h="";for(const r of (only?[only]:["CZ","PL","US"])){const l=m.avail[r];if(!l.length)continue;
+function availRow(m,only){let h="";for(const r of (only?[only]:["CZ","PL","US"])){const l=A(m,r);if(!l.length)continue;
   h+='<span class="g"><span class="f">'+FLAGS[r]+'</span>'+l.slice(0,5).map(n=>logo(n)).join("")+(l.length>5?'<span class="meta">+'+(l.length-5)+'</span>':'')+'</span>'}
   return h?'<div class="avl">'+h+'</div>':''}
 const weeks=[];let loading=true,done=false,fRegion="ALL",fService="ALL";const movies={};
@@ -570,15 +621,15 @@ function send(m){const s=JSON.stringify(m);if(__w){const w=__w;__w=null;w(s)}els
 window.__next=function(cb){if(__q.length)cb(__q.shift());else __w=cb};
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function fmtD(s){const [y,m,d]=s.split("-");return (+d)+". "+(+m)+"."}
-function flags(m){let s="";if(m.avail.CZ.length)s+=FLAGS.CZ;if(m.avail.PL.length)s+=FLAGS.PL;if(m.avail.US.length)s+=FLAGS.US+'<small style="font-size:10px;letter-spacing:0;color:#9a96a8"> CC</small>';return s}
+function flags(m){let s="";if(A(m,"CZ").length)s+=FLAGS.CZ;if(A(m,"PL").length)s+=FLAGS.PL;if(A(m,"US").length)s+=FLAGS.US+'<small style="font-size:10px;letter-spacing:0;color:#9a96a8"> CC</small>';return s}
 function okRegion(it){
   if(fRegion==="CRC"&&it.service!=="Criterion Channel")return false;
   if((fRegion==="CZ"||fRegion==="PL")&&!it.regions.includes(fRegion))return false;return true}
-function okItem(it){return okRegion(it)&&(fService==="ALL"||it.service===fService)}
+function okItem(it){return okRegion(it)&&okSvc(it.service)&&(fService==="ALL"||it.service===fService)}
 function chips(){
   const R=[["ALL","Vše"],["CZ","🇨🇿 Česko"],["PL","🇵🇱 Polsko"],["CRC","🇺🇸 Criterion"]];
   document.getElementById("regions").innerHTML=R.map(([k,l])=>'<div class="chip'+(fRegion===k?' on':'')+'" onclick="setR(\\''+k+'\\')">'+l+'</div>').join("");
-  const cnt={};for(const w of weeks)for(const g of w.groups)for(const it of g.items)if(okRegion(it))cnt[g.service]=(cnt[g.service]||0)+1;
+  const cnt={};for(const w of weeks)for(const g of w.groups)for(const it of g.items)if(okRegion(it)&&okSvc(it.service))cnt[g.service]=(cnt[g.service]||0)+1;
   const svcs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
   document.getElementById("services").innerHTML=['<div class="chip'+(fService==="ALL"?' on':'')+'" onclick="setS(\\'ALL\\')">Všechny služby</div>'].concat(svcs.map(s=>'<div class="chip'+(fService===s?' on':'')+'" onclick="setS('+esc(JSON.stringify(s)).replace(/"/g,"&quot;")+')">'+esc(s)+' <span style="opacity:.6">'+cnt[s]+'</span></div>')).join("")}
 function setR(k){fRegion=k;fService="ALL";render();renderSearch()}
@@ -602,7 +653,7 @@ function render(){
     h+='</div>'}
   document.getElementById("list").innerHTML=h}
 function openM(id,svc,date){const m=movies[id];
-  const av=["CZ","PL","US"].map(r=>m.avail[r].length?'<div>'+FLAGS[r]+' '+m.avail[r].map(n=>'<span class="s">'+(ICONS[n]?logo(n):'')+esc(n)+'</span>').join("")+'</div>':'').join("")||'<div style="color:#9a96a8">Momentálně nikde na předplatném</div>';
+  const av=["CZ","PL","US"].map(r=>A(m,r).length?'<div>'+FLAGS[r]+' '+A(m,r).map(n=>'<span class="s">'+(ICONS[n]?logo(n):'')+esc(n)+'</span>').join("")+'</div>':'').join("")||'<div style="color:#9a96a8">'+(SEL?'Není na tvých službách':'Momentálně nikde na předplatném')+'</div>';
   document.getElementById("mbody").innerHTML=
    '<div class="bwrap"><img class="banner" src="'+esc(m.backdrop||m.posterLarge||"")+'"></div><div class="body"><div class="top">'
    +(m.posterLarge?'<img src="'+esc(m.posterLarge)+'">':'')+'<div><h3>'+esc(m.title)+'</h3><div class="meta">'+esc([m.year,m.runtime?m.runtime+" min":null].filter(Boolean).join(" · "))+'</div>'
@@ -630,14 +681,42 @@ function renderSearch(){const r=lastSearch;if(!r)return;
   const R=document.getElementById("results");
   if(r.error){R.innerHTML='<div class="err">⚠️ '+esc(r.error)+'</div>';return}
   const reg=fRegion==="CRC"?"US":fRegion==="ALL"?null:fRegion;
-  const items=reg?r.items.filter(m=>m.avail[reg].length):r.items;
+  const items=reg?r.items.filter(m=>A(m,reg).length):r.items;
   if(!items.length){R.innerHTML='<div class="empty">'+(reg&&r.items.length?'Nalezené filmy nejsou na streamu v '+FLAGS[reg]+(reg==="US"?' (Criterion)':''):'Nic nenalezeno')+'</div>';return}
-  R.innerHTML=items.map(m=>{movies[m.id]=m;const any=m.avail.CZ.length||m.avail.PL.length||m.avail.US.length;
+  R.innerHTML=items.map(m=>{movies[m.id]=m;const any=A(m,"CZ").length||A(m,"PL").length||A(m,"US").length;
     return '<div class="card" onclick="openM(\\''+m.id+'\\')"><img loading="lazy" src="'+esc(m.poster||"")+'"><div>'
     +'<div class="t">'+esc(m.title)+'</div>'
     +'<div class="meta">'+(m.imdb?'<span class="imdb">IMDb '+m.imdb.toFixed(1)+'</span>':'')+esc([m.year,m.genres.slice(0,2).join(", ")].filter(Boolean).join(" · "))+'</div>'
     +(m.directors.length?'<div class="meta">Režie: '+esc(m.directors.slice(0,2).join(", "))+'</div>':'')
-    +(any?availRow(m,reg):'<div class="meta" style="margin-top:6px">❌ Není na streamu v CZ/PL ani na Criterion</div>')+'</div></div>'}).join("")}
+    +(any?availRow(m,reg):'<div class="meta" style="margin-top:6px">❌ '+(SEL?'Není na tvých službách':'Není na streamu v CZ/PL ani na Criterion')+\'</div>')+'</div></div>'}).join("")}
+// ---- nastavení služeb
+let PK=null,draft=null;
+function updGear(){document.getElementById("setbtn").textContent=SEL?"⚙️ Moje služby ("+SEL.size+")":"⚙️ Moje služby"}
+function setPrefs(p){SEL=p&&p.services?new Set(p.services):null;updGear();if(weeks.length)render();renderSearch()}
+function packagesList(p){PK=p;for(const r in p)for(const x of p[r])if(x.icon&&!ICONS[x.name])ICONS[x.name]=x.icon;renderSettings()}
+function seenNames(){const s={CZ:new Set(),PL:new Set(),US:new Set()};const add=m=>{for(const r of ["CZ","PL","US"])for(const n of m.avail[r])s[r].add(n)};
+  for(const w of weeks)for(const g of w.groups)for(const it of g.items){add(it.movie);if(it.service==="Criterion Channel")s.US.add(it.service)}
+  if(lastSearch)for(const m of lastSearch.items)add(m);return s}
+function allNames(){const s=new Set(),seen=seenNames();for(const r in seen)for(const n of seen[r])s.add(n);if(PK)for(const r in PK)for(const x of PK[r])s.add(x.name);if(SEL)for(const n of SEL)s.add(n);return [...s]}
+function isOn(n){return draft?draft.has(n):true}
+function renderSettings(){if(document.getElementById("settings").style.display!=="block")return;
+  const seen=seenNames();let h="";
+  for(const [r,label] of [["CZ","🇨🇿 Česko"],["PL","🇵🇱 Polsko"],["US","🇺🇸 USA"]]){
+    const main=[...seen[r]].sort((a,b)=>a.localeCompare(b));
+    const other=(PK&&PK[r]?PK[r].map(x=>x.name):[]).filter(n=>!seen[r].has(n)).sort((a,b)=>a.localeCompare(b));
+    if(!main.length&&!other.length)continue;
+    h+='<h4>'+label+'</h4>';
+    const row=n=>'<label class="srow"><input type="checkbox" data-n="'+esc(n)+'"'+(isOn(n)?' checked':'')+'>'+(ICONS[n]?logo(n):'')+esc(n)+'</label>';
+    h+=main.map(row).join("");
+    if(other.length)h+='<div class="sub">Další služby v této zemi</div>'+other.map(row).join("")}
+  if(!PK)h+='<div class="status"><div class="spin"></div>Načítám seznam služeb…</div>';
+  document.getElementById("slist").innerHTML=h}
+document.getElementById("setbtn").addEventListener("click",()=>{draft=SEL?new Set(SEL):null;document.getElementById("settings").style.display="block";document.body.style.overflow="hidden";renderSettings();if(!PK)send({type:"packages"})});
+document.getElementById("slist").addEventListener("change",e=>{const n=e.target.dataset.n;if(n==null)return;if(!draft)draft=new Set(allNames());if(e.target.checked)draft.add(n);else draft.delete(n);renderSettings()});
+document.getElementById("sall").addEventListener("click",()=>{draft=null;renderSettings()});
+document.getElementById("snone").addEventListener("click",()=>{draft=new Set();renderSettings()});
+document.getElementById("ssave").addEventListener("click",()=>{SEL=draft&&draft.size?new Set(draft):null;send({type:"savePrefs",services:SEL?[...SEL]:null});
+  document.getElementById("settings").style.display="none";document.body.style.overflow="";fService="ALL";updGear();render();renderSearch()});
 function receive(w){Object.assign(ICONS,w.icons||{});weeks.push(w);loading=false;
   document.getElementById("status").innerHTML="";render();check()}
 function fail(msg){loading=false;document.getElementById("status").innerHTML='<div class="err">⚠️ '+esc(msg)+'</div><div class="chip" style="display:inline-block;margin-top:8px" onclick="more()">Zkusit znovu</div>'}
@@ -661,6 +740,7 @@ async function runApp() {
   try {
     const ok = await wv.evaluateJavaScript("typeof receive");
     console.log("4) JS stránky: receive = " + ok);
+    await wv.evaluateJavaScript(`setPrefs(${JSON.stringify(loadPrefs())})`);
   } catch (e) { console.error("4) JS stránky nefunguje: " + e); }
   // aktualizace na pozadí, aplikace se ukáže hned
   selfUpdate(true).then((upd) => {
@@ -686,6 +766,12 @@ async function runApp() {
     let msg; try { msg = JSON.parse(raw); } catch (e) { continue; }
     if (msg.type === "more") await sendWeek(msg.offset);
     else if (msg.type === "open") Safari.open(msg.url);
+    else if (msg.type === "savePrefs") savePrefs({ services: msg.services });
+    else if (msg.type === "packages") {
+      let pk;
+      try { pk = await fetchPackages(); } catch (e) { pk = { CZ: [], PL: [], US: [] }; }
+      await wv.evaluateJavaScript(`packagesList(${JSON.stringify(pk)})`);
+    }
     else if (msg.type === "search") {
       let r;
       try { r = await searchMovies(msg.q); }
