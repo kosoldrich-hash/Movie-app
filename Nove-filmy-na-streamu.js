@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.4.0";
+const VERSION = "1.4.1";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -234,10 +234,16 @@ async function showServicesWindow(seen, icons) {
     const isSt = (n) => (pk[r] || []).some((x) => x.name === n && x.store) || STORE_RE.test(n);
     for (const x of pk[r] || []) if (r !== "US" && (x.store || STORE_RE.test(x.name))) (storeFlags[x.name] = storeFlags[x.name] || []).push(FLAGS[r]);
     for (const n of (seen.rent && seen.rent[r]) || []) if (r !== "US") { storeFlags[n] = storeFlags[n] || []; if (!storeFlags[n].includes(FLAGS[r])) storeFlags[n].push(FLAGS[r]); }
-    const main = [...new Set(seen[r] || [])].filter((n) => !isSt(n)).sort((a, b) => a.localeCompare(b));
+    // co je v datech jako předplatné, je stream služba (i když se jmenuje jako obchod, např. Apple TV)
+    const main = [...new Set(seen[r] || [])].sort((a, b) => a.localeCompare(b));
     const other = (pk[r] || []).map((x) => x.name).filter((n) => !main.includes(n) && !isSt(n)).sort((a, b) => a.localeCompare(b));
     lists[r] = { main, other };
     main.concat(other).forEach((n) => all.add(n));
+  }
+  // známé půjčovny, kdyby je JustWatch nevrátil v seznamu
+  for (const n of ["Amazon Video", "Google Play Movies"]) for (const f of [FLAGS.CZ, FLAGS.PL]) {
+    storeFlags[n] = storeFlags[n] || [];
+    if (!storeFlags[n].includes(f)) storeFlags[n].push(f);
   }
   const stores = Object.keys(storeFlags).sort((a, b) => a.localeCompare(b));
   stores.forEach((n) => all.add(n));
@@ -248,17 +254,21 @@ async function showServicesWindow(seen, icons) {
 
   const t = new UITable();
   t.showSeparators = true;
+  const streamNames = () => {
+    const s = new Set();
+    for (const r of ["CZ", "PL", "US"]) lists[r].main.concat(lists[r].other).forEach((n) => s.add(n));
+    return [...s];
+  };
+  const visible = () => (showStream ? streamNames() : []).concat(showVod ? stores : []);
   const build = () => {
     t.removeAllRows();
+    const vis = visible();
     const h = new UITableRow();
     h.isHeader = true; h.height = 60;
-    const hc = h.addText("Moje streamovací služby", `Vybráno ${sel.size} z ${all.size}. Klepnutím zaškrtneš/odškrtneš, pak zavři okno (Hotovo).`);
+    const hc = h.addText("Moje streamovací služby", `Vybráno ${vis.filter((n) => sel.has(n)).length} z ${vis.length}. Klepnutím zaškrtneš/odškrtneš, pak zavři okno (Hotovo).`);
     hc.titleFont = Font.boldSystemFont(18); hc.subtitleFont = Font.systemFont(12);
     t.addRow(h);
-    const btns = new UITableRow();
-    const b1 = btns.addButton("✅ Vybrat vše"); b1.onTap = () => { sel = new Set(all); build(); };
-    const b2 = btns.addButton("⬜️ Zrušit vše"); b2.onTap = () => { sel = new Set(); build(); };
-    t.addRow(btns);
+
     const modeHdr = new UITableRow();
     modeHdr.isHeader = true;
     modeHdr.addText("Co ukazovat").titleFont = Font.boldSystemFont(15);
@@ -276,48 +286,55 @@ async function showServicesWindow(seen, icons) {
       showVod = !showVod;
       if (showVod && !stores.some((n) => sel.has(n))) stores.forEach((n) => sel.add(n));
     });
-    const names = { CZ: "🇨🇿 Česko", PL: "🇵🇱 Polsko", US: "🇺🇸 USA" };
+
+    if (vis.length) {
+      const btns = new UITableRow();
+      const b1 = btns.addButton("✅ Vybrat vše"); b1.onTap = () => { vis.forEach((n) => sel.add(n)); build(); };
+      const b2 = btns.addButton("⬜️ Zrušit vše"); b2.onTap = () => { vis.forEach((n) => sel.delete(n)); build(); };
+      t.addRow(btns);
+    }
+
     const addRow = (n, label) => {
       const row = new UITableRow();
       row.height = 44;
       row.dismissOnSelect = false;
-      const chk = row.addText(sel.has(n) ? "☑️" : "⬜️");
-      chk.widthWeight = 10;
-      if (icons[n]) {
-        const im = row.addImageAtURL(icons[n]);
-        im.widthWeight = 10;
-      } else {
-        row.addText("").widthWeight = 10;
-      }
-      const tx = row.addText(label || n);
-      tx.widthWeight = 80;
+      row.addText(sel.has(n) ? "☑️" : "⬜️").widthWeight = 10;
+      if (icons[n]) row.addImageAtURL(icons[n]).widthWeight = 10;
+      else row.addText("").widthWeight = 10;
+      row.addText(label || n).widthWeight = 80;
       row.onSelect = () => { if (sel.has(n)) sel.delete(n); else sel.add(n); build(); };
       t.addRow(row);
     };
-    for (const r of ["CZ", "PL", "US"]) {
-      const { main, other } = lists[r];
-      if (!main.length && !other.length) continue;
-      const sec = new UITableRow();
-      sec.isHeader = true;
-      sec.addText(names[r]).titleFont = Font.boldSystemFont(15);
-      t.addRow(sec);
-      main.forEach((n) => addRow(n));
-      if (other.length) {
-        const sub = new UITableRow();
-        sub.addText("Další služby v této zemi").titleColor = Color.gray();
-        sub.height = 34;
-        t.addRow(sub);
+    const header = (title, sub) => {
+      const r = new UITableRow();
+      r.isHeader = true; r.height = sub ? 54 : 40;
+      const c = r.addText(title, sub || null);
+      c.titleFont = Font.boldSystemFont(15); c.subtitleFont = Font.systemFont(11);
+      t.addRow(r);
+    };
+    const names = { CZ: "🇨🇿 Česko", PL: "🇵🇱 Polsko", US: "🇺🇸 USA" };
+
+    if (showStream) {
+      for (const r of ["CZ", "PL", "US"]) {
+        const main = lists[r].main;
+        if (!main.length) continue;
+        header(`📺 ${names[r]}`);
+        main.forEach((n) => addRow(n));
+      }
+    }
+    if (showVod && stores.length) {
+      header("💲 Video on demand", "Film se musí zvlášť zaplatit. U filmů mají ikonu se znakem $.");
+      for (const n of stores) addRow(n, `${n}  ${storeFlags[n].join("")}`);
+    }
+    if (showStream) {
+      for (const r of ["CZ", "PL", "US"]) {
+        const other = lists[r].other;
+        if (!other.length) continue;
+        header(`Další předplatné ${names[r]}`);
         other.forEach((n) => addRow(n));
       }
     }
-    if (stores.length) {
-      const sec = new UITableRow();
-      sec.isHeader = true; sec.height = 54;
-      const c = sec.addText("💲 Video on demand (půjčovny a obchody)", showVod ? "Film se musí zvlášť zaplatit. U filmů mají ikonu se znakem $." : "Zapni nahoře „Video on demand“, aby se ukazovaly.");
-      c.titleFont = Font.boldSystemFont(15); c.subtitleFont = Font.systemFont(11);
-      t.addRow(sec);
-      for (const n of stores) addRow(n, `${n}  ${storeFlags[n].join("")}`);
-    }
+    if (!showStream && !showVod) header("Zapni Stream nebo Video on demand");
     t.reload();
   };
   build();
