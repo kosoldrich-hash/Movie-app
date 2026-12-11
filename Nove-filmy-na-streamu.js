@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.2.1";
+const VERSION = "1.2.2";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -171,13 +171,19 @@ async function gqlNewTitles(vars) {
 // ---------- Moje služby (uložená volba) ----------
 const PREFS_FILE = fm.joinPath(fm.documentsDirectory(), "nove-filmy-prefs.json");
 function loadPrefs() {
-  try { if (fm.fileExists(PREFS_FILE)) return JSON.parse(fm.readString(PREFS_FILE)); } catch (e) {}
+  try {
+    if (fm.fileExists(PREFS_FILE)) {
+      const p = JSON.parse(fm.readString(PREFS_FILE));
+      if (p.services) p.services = [...new Set(p.services.map(canon))];
+      return p;
+    }
+  } catch (e) {}
   return { services: null }; // null = všechny služby
 }
 function savePrefs(p) { fm.writeString(PREFS_FILE, JSON.stringify(p)); }
 
 async function fetchPackages() {
-  const c = cacheGet("packages-v1", 24 * 7);
+  const c = cacheGet("packages-v2", 24 * 7);
   if (c) return c;
   const out = {};
   for (const country of ["CZ", "PL", "US"]) {
@@ -187,14 +193,19 @@ async function fetchPackages() {
         const d = await gql(
           `query P($country: Country!, $platform: Platform!) { packages(country: $country, platform: $platform) { clearName ${icons ? "icon" : ""} } }`,
           { country, platform: "WEB" });
-        list = (d.packages || []).map((x) => ({ name: x.clearName, icon: iconUrl(x) }));
+        const m = new Map();
+        for (const x of d.packages || []) {
+          const n = canon(x.clearName), ic = iconUrl(x);
+          if (!m.has(n) || (n === x.clearName && ic)) m.set(n, { name: n, icon: ic || (m.get(n) || {}).icon || null });
+        }
+        list = [...m.values()];
         break;
       } catch (e) { console.warn(`Seznam služeb ${country}: ${e.message}`); }
     }
     if (country === "US") list = list.filter((x) => /criterion/i.test(x.name));
     out[country] = list;
   }
-  if (out.CZ.length || out.PL.length) cacheSet("packages-v1", out);
+  if (out.CZ.length || out.PL.length) cacheSet("packages-v2", out);
   return out;
 }
 
@@ -328,6 +339,13 @@ function img(tpl, profile, format) {
   if (/^https?:/.test(tpl)) return tpl;
   return IMG + tpl.replace("{profile}", profile).replace("{format}", format || "jpg");
 }
+// Sloučení variant stejné služby (např. „SkyShowtime Amazon Channel“ → „SkyShowtime“)
+function canon(name) {
+  if (!name) return name;
+  if (/^sky\s*showtime/i.test(name)) return "SkyShowtime";
+  if (/^amazon prime video/i.test(name)) return "Amazon Prime Video";
+  return name;
+}
 function iconUrl(pkg) {
   return pkg && pkg.icon ? img(pkg.icon, "s100", "png") : null;
 }
@@ -335,9 +353,11 @@ function services(offers, icons) {
   const ok = new Set(["FLATRATE", "FREE", "ADS"]);
   const s = new Set();
   for (const o of offers || []) if (ok.has(o.monetizationType) && o.package) {
-    s.add(o.package.clearName);
+    const n = canon(o.package.clearName);
+    s.add(n);
     const u = iconUrl(o.package);
-    if (u && icons) icons[o.package.clearName] = u;
+    // ikonu bereme hlavně z hlavní varianty služby
+    if (u && icons && (!icons[n] || n === o.package.clearName)) icons[n] = u;
   }
   return [...s];
 }
@@ -374,7 +394,7 @@ function normalize(node) {
 
 // Načte nové filmy pro jeden den a jednu "zemi" (CZ, PL, nebo CRC = Criterion US)
 async function fetchDay(region, date) {
-  const key = `v2_${region}_${date}_${CONFIG.monetization.join("-")}`;
+  const key = `v3_${region}_${date}_${CONFIG.monetization.join("-")}`;
   const isToday = date === ymd(new Date());
   const cached = cacheGet(key, isToday ? CONFIG.cacheHoursToday : null);
   if (cached) return cached;
@@ -394,11 +414,11 @@ async function fetchDay(region, date) {
     for (const e of nt.edges || []) {
       if (!e.node || e.node.__typename !== "Movie") continue;
       const pkg = e.newOffer && e.newOffer.package;
-      const service = pkg ? pkg.clearName : "Ostatní";
+      const service = pkg ? canon(pkg.clearName) : "Ostatní";
       if (region === "CRC" && !/criterion/i.test(service)) continue;
       const movie = normalize(e.node);
       const ic = iconUrl(pkg);
-      if (ic) movie.icons[service] = ic;
+      if (ic && (!movie.icons[service] || pkg.clearName === service)) movie.icons[service] = ic;
       out.push({ date, region, service, movie });
     }
     after = nt.pageInfo && nt.pageInfo.hasNextPage ? nt.pageInfo.endCursor : null;
