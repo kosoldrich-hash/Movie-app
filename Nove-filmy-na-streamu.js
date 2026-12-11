@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.1.5";
+const VERSION = "1.1.6";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -521,14 +521,14 @@ h1{font-size:22px;margin:0 0 8px}
 .search{width:100%;margin:0 0 8px;padding:9px 12px;border-radius:10px;border:1px solid #2a2735;background:var(--card);color:#fff;font-size:16px;outline:none}
 .search:focus{border-color:var(--acc)}
 #results{padding:4px 14px}
-.logo{width:16px;height:16px;border-radius:4px;object-fit:contain;vertical-align:middle;margin-right:2px;flex:none}
+.logo,.card img.logo{width:15px;height:15px;border-radius:3px;object-fit:contain;vertical-align:middle;margin-right:2px;flex:none;background:none}
 .lbadge{display:inline-block;vertical-align:middle;font-size:9px;font-weight:700;background:#2a2735;color:#ddd;border-radius:4px;padding:2px 4px;margin-right:2px;max-width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .avl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:6px}
 .avl .g{display:flex;align-items:center;gap:2px}
 .avl .f{font-size:13px;margin-right:2px}
-.svc .logo{width:16px;height:16px;margin-right:5px}
+.svc .logo{width:15px;height:15px;margin-right:5px}
 #modal .av .s{display:inline-flex;align-items:center;margin:3px 10px 3px 0}
-#modal .av .s .logo{width:18px;height:18px;margin-right:5px}
+#modal .av .s .logo{width:17px;height:17px;margin-right:5px}
 .spin{width:22px;height:22px;border:3px solid #333;border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;margin:10px auto}
 @keyframes s{to{transform:rotate(360deg)}}
 #modal{position:fixed;inset:0;background:var(--bg);z-index:20;overflow-y:auto;display:none}
