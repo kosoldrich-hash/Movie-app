@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -265,13 +265,13 @@ async function showServicesWindow(seen, icons) {
     const vis = visible();
     const h = new UITableRow();
     h.isHeader = true; h.height = 60;
-    const hc = h.addText("Moje streamovací služby", `Vybráno ${vis.filter((n) => sel.has(n)).length} z ${vis.length}. Klepnutím zaškrtneš/odškrtneš, pak zavři okno (Hotovo).`);
+    const hc = h.addText("My streaming services", `Selected ${vis.filter((n) => sel.has(n)).length} of ${vis.length}. Tap to check/uncheck, then close the window (Done).`);
     hc.titleFont = Font.boldSystemFont(18); hc.subtitleFont = Font.systemFont(12);
     t.addRow(h);
 
     const modeHdr = new UITableRow();
     modeHdr.isHeader = true;
-    modeHdr.addText("Co ukazovat").titleFont = Font.boldSystemFont(15);
+    modeHdr.addText("What to show").titleFont = Font.boldSystemFont(15);
     t.addRow(modeHdr);
     const modeRow = (on, label, toggle) => {
       const row = new UITableRow();
@@ -281,16 +281,16 @@ async function showServicesWindow(seen, icons) {
       row.onSelect = () => { toggle(); build(); };
       t.addRow(row);
     };
-    modeRow(showStream, "📺 Stream – v ceně předplatného", () => { showStream = !showStream; });
-    modeRow(showVod, "💲 Video on demand – půjčení / koupě", () => {
+    modeRow(showStream, "📺 Stream – included in subscription", () => { showStream = !showStream; });
+    modeRow(showVod, "💲 Video on demand – rent / buy", () => {
       showVod = !showVod;
       if (showVod && !stores.some((n) => sel.has(n))) stores.forEach((n) => sel.add(n));
     });
 
     if (vis.length) {
       const btns = new UITableRow();
-      const b1 = btns.addButton("✅ Vybrat vše"); b1.onTap = () => { vis.forEach((n) => sel.add(n)); build(); };
-      const b2 = btns.addButton("⬜️ Zrušit vše"); b2.onTap = () => { vis.forEach((n) => sel.delete(n)); build(); };
+      const b1 = btns.addButton("✅ Select all"); b1.onTap = () => { vis.forEach((n) => sel.add(n)); build(); };
+      const b2 = btns.addButton("⬜️ Deselect all"); b2.onTap = () => { vis.forEach((n) => sel.delete(n)); build(); };
       t.addRow(btns);
     }
 
@@ -312,7 +312,7 @@ async function showServicesWindow(seen, icons) {
       c.titleFont = Font.boldSystemFont(15); c.subtitleFont = Font.systemFont(11);
       t.addRow(r);
     };
-    const names = { CZ: "🇨🇿 Česko", PL: "🇵🇱 Polsko", US: "🇺🇸 USA" };
+    const names = { CZ: "🇨🇿 Czechia", PL: "🇵🇱 Poland", US: "🇺🇸 USA" };
 
     if (showStream) {
       for (const r of ["CZ", "PL", "US"]) {
@@ -323,18 +323,18 @@ async function showServicesWindow(seen, icons) {
       }
     }
     if (showVod && stores.length) {
-      header("💲 Video on demand", "Film se musí zvlášť zaplatit. U filmů mají ikonu se znakem $.");
+      header("💲 Video on demand", "Movies you pay for separately. Their icons show a $ badge.");
       for (const n of stores) addRow(n, `${n}  ${storeFlags[n].join("")}`);
     }
     if (showStream) {
       for (const r of ["CZ", "PL", "US"]) {
         const other = lists[r].other;
         if (!other.length) continue;
-        header(`Další předplatné ${names[r]}`);
+        header(`More subscriptions ${names[r]}`);
         other.forEach((n) => addRow(n));
       }
     }
-    if (!showStream && !showVod) header("Zapni Stream nebo Video on demand");
+    if (!showStream && !showVod) header("Turn on Stream or Video on demand");
     t.reload();
   };
   build();
@@ -701,7 +701,7 @@ async function buildWidget() {
   w.refreshAfterDate = new Date(Date.now() + 3 * 36e5);
 
   if (!items.length) {
-    const t = w.addText(loadWidgetData() ? "Žádné nové filmy" : "Otevři jednou aplikaci, aby se načetla data");
+    const t = w.addText(loadWidgetData() ? "No new movies" : "Open the app once to load the data");
     t.textColor = Color.white(); t.font = Font.mediumSystemFont(13);
     return w;
   }
@@ -730,7 +730,7 @@ async function buildWidget() {
   }
 
   const head = w.addStack();
-  const ht = head.addText("🎬 Nové na streamu");
+  const ht = head.addText("🎬 New on streaming");
   ht.font = Font.boldSystemFont(13); ht.textColor = Color.white();
   head.addSpacer();
   const hp = head.addText(param || "CZ · PL · CC");
@@ -854,18 +854,18 @@ h1{font-size:22px;margin:0 0 8px}
 #modal .btns button{flex:1;padding:11px;border-radius:10px;border:0;font-weight:600;font-size:14px}
 .b-imdb{background:#f5c518;color:#000}.b-jw{background:#2a2735;color:#fff}
 </style></head><body>
-<header><button id="setbtn" class="gear">⚙️ Moje služby</button><h1>🎬 Nové filmy na streamu <small style="font-size:11px;color:#9a96a8;font-weight:400">v__VERSION__</small></h1>
+<header><button id="setbtn" class="gear">⚙️ My services</button><h1>🎬 Movie Night <small style="font-size:11px;color:#9a96a8;font-weight:400">v__VERSION__</small></h1>
 <div id="notice" class="err" style="display:none;padding:4px 0 8px;color:#b28cff"></div>
-<input id="q" class="search" type="search" placeholder="🔍 Hledat film – je na streamu?" autocomplete="off" autocorrect="off">
+<input id="q" class="search" type="search" placeholder="🔍 Search a movie – is it streaming?" autocomplete="off" autocorrect="off">
 <div class="chips" id="modes"></div><div id="filters"></div><div class="chips" id="regions"></div><div class="chips" id="services"></div></header>
-<div id="results" style="display:none"></div><div id="list"></div><div id="status" class="status"><div class="spin"></div>Načítám…</div><div id="sentinel"></div>
-<div id="settings"><h3>Moje streamovací služby</h3>
-<div class="meta">Zaškrtni služby, které používáš. Aplikace i widget pak ukazují jen je. Volba se uloží.</div>
+<div id="results" style="display:none"></div><div id="list"></div><div id="status" class="status"><div class="spin"></div>Loading…</div><div id="sentinel"></div>
+<div id="settings"><h3>My streaming services</h3>
+<div class="meta">Check the services you use. The app and widget will show only those. Your choice is saved.</div>
 <div id="slist"></div>
-<div class="sbar" id="sbar"><button id="sall">Vybrat vše</button><button id="snone">Zrušit vše</button><button id="ssave" class="pri">Uložit</button></div></div>
+<div class="sbar" id="sbar"><button id="sall">Select all</button><button id="snone">Deselect all</button><button id="ssave" class="pri">Save</button></div></div>
 <div id="modal"><button class="close" onclick="closeModal()">✕</button><div id="mbody"></div></div>
 <script>
-window.onerror=function(msg,src,line){const e=document.getElementById("status");if(e)e.innerHTML+='<div class="err">JS chyba: '+String(msg).replace(/</g,"&lt;")+' (ř. '+line+')</div>';};
+window.onerror=function(msg,src,line){const e=document.getElementById("status");if(e)e.innerHTML+='<div class="err">JS error: '+String(msg).replace(/</g,"&lt;")+' (line '+line+')</div>';};
 function notice(t){const n=document.getElementById("notice");n.textContent=t;n.style.display="block"}
 const FLAGS={CZ:"🇨🇿",PL:"🇵🇱",US:"🇺🇸"};
 const ICONS={};
@@ -886,7 +886,7 @@ let __q=[],__w=null;
 function send(m){const s=JSON.stringify(m);if(__w){const w=__w;__w=null;w(s)}else __q.push(s)}
 window.__next=function(cb){if(__q.length)cb(__q.shift());else __w=cb};
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
-function fmtD(s){const [y,m,d]=s.split("-");return (+d)+". "+(+m)+"."}
+function fmtD(s){const [y,m,d]=s.split("-");return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+m-1]+" "+(+d)}
 function flags(m){let s="";if(A(m,"CZ").length)s+=FLAGS.CZ;if(A(m,"PL").length)s+=FLAGS.PL;if(A(m,"US").length)s+=FLAGS.US+'<small style="font-size:10px;letter-spacing:0;color:#9a96a8"> CC</small>';return s}
 function okRegion(it){
   if(!fRegion.size)return true;
@@ -896,9 +896,9 @@ function okItem(it){return okMovie(it.movie)&&(it.vod?SHOW_VOD:SHOW_STREAM)&&okR
 function modeChips(){const M=[["S","📺 Stream",SHOW_STREAM],["V","💲 Video on demand",SHOW_VOD]];
   const n=fGenres.size+(fImdb?1:0)+(fYear?1:0);
   document.getElementById("modes").innerHTML=M.map(([k,l,on])=>'<div class="chip'+(on?' on':'')+'" onclick="setMode(\\''+k+'\\')">'+(on?'☑︎ ':'☐ ')+l+'</div>').join("")
-   +'<div class="chip'+(n||fOpen?' on':'')+'" onclick="toggleFilters()">🎚 Filtry'+(n?' ('+n+')':'')+'</div>'}
+   +'<div class="chip'+(n||fOpen?' on':'')+'" onclick="toggleFilters()">🎚 Filters'+(n?' ('+n+')':'')+'</div>'}
 // ---- filtry: žánr, IMDb, rok
-const GENRE_LIST=[["Action","Akční","act"],["Comedy","Komedie","cmy"],["Drama","Drama","drm"],["Thriller","Thriller","trl"],["Horror","Horor","hrr"],["Sci-Fi","Sci-fi","scf"],["Fantasy","Fantasy","fnt"],["Crime","Krimi","crm"],["Romance","Romantický","rma"],["Animation","Animovaný","ani"],["Documentary","Dokument","doc"],["Family","Rodinný","fml"],["History","Historický","hst"],["War","Válečný","war"],["Western","Western","wsn"],["Music","Hudební","msc"],["Sport","Sport","spt"],["European","Evropský","eur"]];
+const GENRE_LIST=[["Action","Action","act"],["Comedy","Comedy","cmy"],["Drama","Drama","drm"],["Thriller","Thriller","trl"],["Horror","Horror","hrr"],["Sci-Fi","Sci-Fi","scf"],["Fantasy","Fantasy","fnt"],["Crime","Crime","crm"],["Romance","Romance","rma"],["Animation","Animation","ani"],["Documentary","Documentary","doc"],["Family","Family","fml"],["History","History","hst"],["War","War","war"],["Western","Western","wsn"],["Music","Music","msc"],["Sport","Sport","spt"],["European","European","eur"]];
 const GENRE_ALIAS={akce:"act",akcni:"act",action:"act",komedie:"cmy",comedy:"cmy",drama:"drm",thriller:"trl",horor:"hrr",horror:"hrr",scifi:"scf","sci-fi":"scf",fantasy:"fnt",krimi:"crm",crime:"crm",romanticky:"rma",romance:"rma",romanticke:"rma",animovany:"ani",animace:"ani",animation:"ani",dokument:"doc",dokumentarni:"doc",documentary:"doc",rodinny:"fml",family:"fml",historicky:"hst",history:"hst",valecny:"war",war:"war",western:"wsn",hudebni:"msc",music:"msc",sport:"spt",sportovni:"spt"};
 function genreCode(v){const k=v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g,"");return GENRE_ALIAS[k]||null}
 let fGenres=new Set(),fImdb=0,fYear=0,fOpen=false;
@@ -906,11 +906,11 @@ function okMovie(m){if(fGenres.size&&!m.genres.some(g=>fGenres.has(g)))return fa
 function toggleFilters(){fOpen=!fOpen;renderFilters();modeChips()}
 function renderFilters(){const F=document.getElementById("filters");F.style.display=fOpen?"block":"none";if(!fOpen)return;
   const chip=(on,l,js)=>'<div class="chip'+(on?' on':'')+'" onclick="'+js+'">'+l+'</div>';
-  F.innerHTML='<div class="lbl">Žánr</div><div class="chips">'+GENRE_LIST.map(([en,cz])=>chip(fGenres.has(en),(fGenres.has(en)?'☑︎ ':'☐ ')+cz,"togG(\\'"+en+"\\')")).join("")+'</div>'
-   +'<div class="lbl">IMDb hodnocení</div><div class="chips">'+[[0,"Vše"],[6,"6+"],[7,"7+"],[8,"8+"]].map(([v,l])=>chip(fImdb===v,l,"setImdb("+v+")")).join("")+'</div>'
-   +'<div class="lbl">Rok vydání</div><div class="chips">'+[[0,"Vše"],[2020,"2020+"],[2010,"2010+"],[2000,"2000+"],[1990,"1990+"]].map(([v,l])=>chip(fYear===v,l,"setYear("+v+")")).join("")+'</div>'
-   +'<button class="fbtn" onclick="browseFilters()">🔍 Najít filmy podle filtrů</button>'
-   +((fGenres.size||fImdb||fYear)?'<button class="fbtn" style="background:#2a2735;color:#fff" onclick="clearFilters()">Zrušit filtry</button>':'')}
+  F.innerHTML='<div class="lbl">Genre</div><div class="chips">'+GENRE_LIST.map(([en,cz])=>chip(fGenres.has(en),(fGenres.has(en)?'☑︎ ':'☐ ')+cz,"togG(\\'"+en+"\\')")).join("")+'</div>'
+   +'<div class="lbl">IMDb rating</div><div class="chips">'+[[0,"All"],[6,"6+"],[7,"7+"],[8,"8+"]].map(([v,l])=>chip(fImdb===v,l,"setImdb("+v+")")).join("")+'</div>'
+   +'<div class="lbl">Release year</div><div class="chips">'+[[0,"All"],[2020,"2020+"],[2010,"2010+"],[2000,"2000+"],[1990,"1990+"]].map(([v,l])=>chip(fYear===v,l,"setYear("+v+")")).join("")+'</div>'
+   +'<button class="fbtn" onclick="browseFilters()">🔍 Find movies by filters</button>'
+   +((fGenres.size||fImdb||fYear)?'<button class="fbtn" style="background:#2a2735;color:#fff" onclick="clearFilters()">Clear filters</button>':'')}
 function applyFilters(){renderFilters();modeChips();render();renderSearch()}
 function togG(g){if(fGenres.has(g))fGenres.delete(g);else fGenres.add(g);applyFilters()}
 function setImdb(v){fImdb=v;applyFilters()}
@@ -920,7 +920,7 @@ function curMon(){const m=[];if(SHOW_STREAM)m.push("FLATRATE","FREE","ADS");if(S
 function startSearch(key,label,payload){sq=key;showResults(true);document.getElementById("results").innerHTML='<div class="spin"></div>';send(Object.assign({type:"search",q:key},payload));searchLabel=label}
 let searchLabel="";
 function browseFilters(){const codes=GENRE_LIST.filter(([en])=>fGenres.has(en)).map(x=>x[2]);fOpen=false;renderFilters();modeChips();
-  startSearch("#filtry","Filmy podle filtrů",{browse:true,genres:codes,mon:curMon()})}
+  startSearch("#filtry","Movies by filters",{browse:true,genres:codes,mon:curMon()})}
 function closeResults(){sq="";lastSearch=null;document.getElementById("q").value="";showResults(false)}
 function showResults(on){const R=document.getElementById("results"),L=document.getElementById("list"),S=document.getElementById("status"),SV=document.getElementById("services");
   R.style.display=on?"":"none";L.style.display=on?"none":"";S.style.display=on?"none":"";SV.style.display=on?"none":""}
@@ -928,46 +928,46 @@ function setMode(k){if(k==="S")SHOW_STREAM=!SHOW_STREAM;else SHOW_VOD=!SHOW_VOD;
   send({type:"mode",showStream:SHOW_STREAM,showVod:SHOW_VOD});
   if(searching())renderSearch();else resetWeeks()}
 function chips(){modeChips();
-  const R=[["ALL","Vše"],["CZ","🇨🇿 Česko"],["PL","🇵🇱 Polsko"],["CRC","🇺🇸 Criterion"]];
+  const R=[["ALL","All"],["CZ","🇨🇿 Czechia"],["PL","🇵🇱 Poland"],["CRC","🇺🇸 Criterion"]];
   document.getElementById("regions").innerHTML=R.map(([k,l])=>'<div class="chip'+((k==="ALL"?!fRegion.size:fRegion.has(k))?' on':'')+'" onclick="setR(\\''+k+'\\')">'+(k==="ALL"?'':(fRegion.has(k)?'☑︎ ':'☐ '))+l+'</div>').join("");
   const cnt={};for(const w of weeks)for(const g of w.groups)for(const it of g.items)if((it.vod?SHOW_VOD:SHOW_STREAM)&&okRegion(it)&&okSvc(it.service))cnt[g.service]=(cnt[g.service]||0)+1;
   const svcs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
-  document.getElementById("services").innerHTML=['<div class="chip'+(!fService.size?' on':'')+'" onclick="setS(\\'ALL\\')">Všechny služby</div>'].concat(svcs.map(s=>'<div class="chip'+(fService.has(s)?' on':'')+'" onclick="setS('+esc(JSON.stringify(s)).replace(/"/g,"&quot;")+')">'+(fService.has(s)?'☑︎ ':'☐ ')+(ICONS[s]?logo(s):'')+esc(s)+' <span style="opacity:.6">'+cnt[s]+'</span></div>')).join("")}
+  document.getElementById("services").innerHTML=['<div class="chip'+(!fService.size?' on':'')+'" onclick="setS(\\'ALL\\')">All services</div>'].concat(svcs.map(s=>'<div class="chip'+(fService.has(s)?' on':'')+'" onclick="setS('+esc(JSON.stringify(s)).replace(/"/g,"&quot;")+')">'+(fService.has(s)?'☑︎ ':'☐ ')+(ICONS[s]?logo(s):'')+esc(s)+' <span style="opacity:.6">'+cnt[s]+'</span></div>')).join("")}
 function setR(k){if(k==="ALL")fRegion=new Set();else if(fRegion.has(k))fRegion.delete(k);else fRegion.add(k);render();renderSearch()}
 function setS(s){if(s==="ALL")fService=new Set();else if(fService.has(s))fService.delete(s);else fService.add(s);render()}
 function render(){
   chips();let h="";
   for(const w of weeks){
-    h+='<div class="week"><h2>'+(w.offset===0?"Tento týden":w.offset===1?"Minulý týden":"Týden")+' · '+fmtD(w.start)+' – '+fmtD(w.end)+'</h2>';
+    h+='<div class="week"><h2>'+(w.offset===0?"This week":w.offset===1?"Last week":"Week")+' · '+fmtD(w.start)+' – '+fmtD(w.end)+'</h2>';
     let any=false;
     for(const g of w.groups){const its=g.items.filter(okItem);if(!its.length)continue;any=true;
-      h+='<div class="svc">'+(g.vod?(ICONS[g.service]?vodLogo(g.service):'💲 '):(ICONS[g.service]?logo(g.service):''))+esc(g.service)+(g.vod?' <span>· 💲 půjčení/koupě</span>':'')+' <span>· '+its.length+'</span></div>';
+      h+='<div class="svc">'+(g.vod?(ICONS[g.service]?vodLogo(g.service):'💲 '):(ICONS[g.service]?logo(g.service):''))+esc(g.service)+(g.vod?' <span>· 💲 rent/buy</span>':'')+' <span>· '+its.length+'</span></div>';
       for(const it of its){const m=it.movie;movies[m.id]=m;
         h+='<div class="card" onclick="openM(\\''+m.id+'\\',\\''+esc(it.service)+'\\',\\''+it.date+'\\')"><img loading="lazy" src="'+esc(m.poster||"")+'"><div>'
         +'<div class="t">'+esc(m.title)+'</div>'
         +'<div class="meta">'+(m.imdb?'<span class="imdb">IMDb '+m.imdb.toFixed(1)+'</span>':'')+esc([m.year,m.genres.slice(0,2).join(", ")].filter(Boolean).join(" · "))+'</div>'
-        +(m.directors.length?'<div class="meta">Režie: '+esc(m.directors.slice(0,2).join(", "))+'</div>':'')
-        +'<div class="meta">Přidáno '+fmtD(it.date)+' '+it.regions.map(r=>FLAGS[r]).join("")+'</div>'
+        +(m.directors.length?'<div class="meta">Director: '+esc(m.directors.slice(0,2).join(", "))+'</div>':'')
+        +'<div class="meta">Added '+fmtD(it.date)+' '+it.regions.map(r=>FLAGS[r]).join("")+'</div>'
         +availRow(m)+'</div></div>'}}
-    if(!any)h+='<div class="empty">Žádné filmy pro zvolený filtr</div>';
+    if(!any)h+='<div class="empty">No movies match the filter</div>';
     if(w.errors&&w.errors.length)h+='<div class="err">⚠️ '+esc(w.errors.slice(0,3).join("\\n"))+'</div>';
     h+='</div>'}
   document.getElementById("list").innerHTML=h}
 function openM(id,svc,date){const m=movies[id];
-  const av=["CZ","PL","US"].map(r=>A(m,r).length?'<div>'+FLAGS[r]+' '+A(m,r).map(n=>'<span class="s">'+(ICONS[n]?logo(n):'')+esc(n)+'</span>').join("")+'</div>':'').join("")||'<div style="color:#9a96a8">'+(SEL?'Není na tvých službách':'Momentálně nikde na předplatném')+'</div>';
+  const av=["CZ","PL","US"].map(r=>A(m,r).length?'<div>'+FLAGS[r]+' '+A(m,r).map(n=>'<span class="s">'+(ICONS[n]?logo(n):'')+esc(n)+'</span>').join("")+'</div>':'').join("")||'<div style="color:#9a96a8">'+(SEL?'Not on your services':'Not on any subscription right now')+'</div>';
   const rentHtml=m.rent?["CZ","PL"].map(r=>{const l=V(m,r);return l.length?'<div>'+FLAGS[r]+' '+l.map(n=>'<span class="s">'+(ICONS[n]?logo(n):'')+esc(n)+'</span>').join("")+'</div>':''}).join(""):"";
   document.getElementById("mbody").innerHTML=
    '<div class="bwrap"><img class="banner" src="'+esc(m.backdrop||m.posterLarge||"")+'"></div><div class="body"><div class="top">'
    +(m.posterLarge?'<img src="'+esc(m.posterLarge)+'">':'')+'<div><h3>'+esc(m.title)+'</h3><div class="meta">'+esc([m.year,m.runtime?m.runtime+" min":null].filter(Boolean).join(" · "))+'</div>'
-   +(m.imdb?'<div style="margin-top:6px"><span class="imdb">IMDb '+m.imdb.toFixed(1)+'</span><span class="meta">'+(m.imdbVotes?m.imdbVotes.toLocaleString("cs-CZ")+" hlasů":"")+'</span></div>':'')+'</div></div>'
+   +(m.imdb?'<div style="margin-top:6px"><span class="imdb">IMDb '+m.imdb.toFixed(1)+'</span><span class="meta">'+(m.imdbVotes?m.imdbVotes.toLocaleString("en-US")+" votes":"")+'</span></div>':'')+'</div></div>'
    +'<div class="flags" style="font-size:20px;margin-top:12px">'+flags(m)+'</div>'
    +(m.desc?'<p>'+esc(m.desc)+'</p>':'<p class="meta">No description available.</p>')
-   +(m.directors.length?'<div class="row"><b>Režie</b>'+esc(m.directors.join(", "))+'</div>':'')
-   +(m.cast.length?'<div class="row"><b>Hrají</b>'+esc(m.cast.join(", "))+'</div>':'')
-   +(m.genres.length?'<div class="row"><b>Žánr</b>'+esc(m.genres.join(", "))+'</div>':'')
-   +(svc?'<div class="row"><b>Nově na</b>'+esc(svc)+' · '+fmtD(date)+'</div>':'')
-   +'<div class="av"><div style="color:#9a96a8;font-size:12px">KDE JE K DISPOZICI (předplatné/zdarma)</div>'+av+'</div>'
-   +(rentHtml?'<div class="av"><div style="color:#9a96a8;font-size:12px">💲 VIDEO ON DEMAND (PŮJČENÍ / KOUPĚ)</div>'+rentHtml+'</div>':'')
+   +(m.directors.length?'<div class="row"><b>Director</b>'+esc(m.directors.join(", "))+'</div>':'')
+   +(m.cast.length?'<div class="row"><b>Cast</b>'+esc(m.cast.join(", "))+'</div>':'')
+   +(m.genres.length?'<div class="row"><b>Genre</b>'+esc(m.genres.join(", "))+'</div>':'')
+   +(svc?'<div class="row"><b>New on</b>'+esc(svc)+' · '+fmtD(date)+'</div>':'')
+   +'<div class="av"><div style="color:#9a96a8;font-size:12px">WHERE TO WATCH (subscription/free)</div>'+av+'</div>'
+   +(rentHtml?'<div class="av"><div style="color:#9a96a8;font-size:12px">💲 VIDEO ON DEMAND (RENT / BUY)</div>'+rentHtml+'</div>':'')
    +'<div class="btns">'+(m.imdbId?'<button class="b-imdb" onclick="send({type:\\'open\\',url:\\'https://www.imdb.com/title/'+m.imdbId+'/\\'})">IMDb</button>':'')
    +(m.jw?'<button class="b-jw" onclick="send({type:\\'open\\',url:'+esc(JSON.stringify(m.jw)).replace(/"/g,"&quot;")+'})">JustWatch</button>':'')+'</div></div>';
   const md=document.getElementById("modal");md.style.display="block";md.scrollTop=0;document.body.style.overflow="hidden"}
@@ -978,25 +978,25 @@ document.getElementById("q").addEventListener("input",e=>{clearTimeout(st);const
   if(v.length<2){showResults(false);lastSearch=null;return}
   showResults(true);document.getElementById("results").innerHTML='<div class="spin"></div>';
   const g=genreCode(v);
-  st=setTimeout(()=>{if(g){const en=(GENRE_LIST.find(x=>x[2]===g)||[])[1];searchLabel="Žánr: "+en;send({type:"search",q:v,browse:true,genres:[g],mon:curMon()})}else send({type:"search",q:v})},450)});
+  st=setTimeout(()=>{if(g){const en=(GENRE_LIST.find(x=>x[2]===g)||[])[1];searchLabel="Genre: "+en;send({type:"search",q:v,browse:true,genres:[g],mon:curMon()})}else send({type:"search",q:v})},450)});
 function searchResults(r){if(r.q!==sq)return;Object.assign(ICONS,r.icons||{});lastSearch=r;renderSearch()}
 function renderSearch(){const r=lastSearch;if(!r)return;
   const R=document.getElementById("results");
   if(r.error){R.innerHTML='<div class="err">⚠️ '+esc(r.error)+'</div>';return}
   const regs=fRegion.size?REGS():null,reg=null;
   const items=(regs?r.items.filter(m=>regs.some(g=>A(m,g).length||V(m,g).length)):r.items).filter(okMovie);
-  const head='<div class="meta" style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 8px"><span>'+esc(searchLabel||"Výsledky hledání")+' · '+items.length+'</span><span class="chip" onclick="closeResults()">✕ Zavřít</span></div>';
-  if(!items.length){R.innerHTML=head+'<div class="empty">'+(regs&&r.items.length?'Nalezené filmy nejsou na streamu v '+regs.map(g=>FLAGS[g]).join(" "):'Nic nenalezeno')+'</div>';return}
+  const head='<div class="meta" style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 8px"><span>'+esc(searchLabel||"Search results")+' · '+items.length+'</span><span class="chip" onclick="closeResults()">✕ Close</span></div>';
+  if(!items.length){R.innerHTML=head+'<div class="empty">'+(regs&&r.items.length?'None of the results are streaming in '+regs.map(g=>FLAGS[g]).join(" "):'Nothing found')+'</div>';return}
   R.innerHTML=head+items.map(m=>{movies[m.id]=m;const any=A(m,"CZ").length||A(m,"PL").length||A(m,"US").length||V(m,"CZ").length||V(m,"PL").length;
     return '<div class="card" onclick="openM(\\''+m.id+'\\')"><img loading="lazy" src="'+esc(m.poster||"")+'"><div>'
     +'<div class="t">'+esc(m.title)+'</div>'
     +'<div class="meta">'+(m.imdb?'<span class="imdb">IMDb '+m.imdb.toFixed(1)+'</span>':'')+esc([m.year,m.genres.slice(0,2).join(", ")].filter(Boolean).join(" · "))+'</div>'
-    +(m.directors.length?'<div class="meta">Režie: '+esc(m.directors.slice(0,2).join(", "))+'</div>':'')
-    +(any?availRow(m,reg):'<div class="meta" style="margin-top:6px">❌ '+(SEL?'Není na tvých službách':'Není na streamu v CZ/PL ani na Criterion')+\'</div>')+'</div></div>'}).join("")}
+    +(m.directors.length?'<div class="meta">Director: '+esc(m.directors.slice(0,2).join(", "))+'</div>':'')
+    +(any?availRow(m,reg):'<div class="meta" style="margin-top:6px">❌ '+(SEL?'Not on your services':'Not streaming in CZ/PL or on Criterion')+\'</div>')+'</div></div>'}).join("")}
 // ---- nastavení služeb
 let PK=null,draft=null;
-function updGear(){document.getElementById("setbtn").textContent=SEL?"⚙️ Moje služby ("+SEL.size+")":"⚙️ Moje služby"}
-function resetWeeks(){weeks.length=0;done=false;loading=true;document.getElementById("list").innerHTML="";document.getElementById("status").innerHTML='<div class="spin"></div>Načítám podle nového nastavení…'}
+function updGear(){document.getElementById("setbtn").textContent=SEL?"⚙️ My services ("+SEL.size+")":"⚙️ My services"}
+function resetWeeks(){weeks.length=0;done=false;loading=true;document.getElementById("list").innerHTML="";document.getElementById("status").innerHTML='<div class="spin"></div>Reloading with new settings…'}
 function addIcons(ic){for(const n in ic)ICONS[n]=ic[n];if(weeks.length)render();renderSearch()}
 function setPrefs(p){SEL=p&&p.services?new Set(p.services):null;SHOW_STREAM=!p||p.showStream!==false;SHOW_VOD=!!(p&&p.showVod);updGear();if(weeks.length)render();renderSearch()}
 function packagesList(p){PK=p;for(const r in p)for(const x of p[r])if(x.icon&&!ICONS[x.name])ICONS[x.name]=x.icon;renderSettings()}
@@ -1007,15 +1007,15 @@ function allNames(){const s=new Set(),seen=seenNames();for(const r in seen)for(c
 function isOn(n){return draft?draft.has(n):true}
 function renderSettings(){if(document.getElementById("settings").style.display!=="block")return;
   const seen=seenNames();let h="";
-  for(const [r,label] of [["CZ","🇨🇿 Česko"],["PL","🇵🇱 Polsko"],["US","🇺🇸 USA"]]){
+  for(const [r,label] of [["CZ","🇨🇿 Czechia"],["PL","🇵🇱 Poland"],["US","🇺🇸 USA"]]){
     const main=[...seen[r]].sort((a,b)=>a.localeCompare(b));
     const other=(PK&&PK[r]?PK[r].map(x=>x.name):[]).filter(n=>!seen[r].has(n)).sort((a,b)=>a.localeCompare(b));
     if(!main.length&&!other.length)continue;
     h+='<h4>'+label+'</h4>';
     const row=n=>'<label class="srow"><input type="checkbox" data-n="'+esc(n)+'"'+(isOn(n)?' checked':'')+'>'+(ICONS[n]?logo(n):'')+esc(n)+'</label>';
     h+=main.map(row).join("");
-    if(other.length)h+='<div class="sub">Další služby v této zemi</div>'+other.map(row).join("")}
-  if(!PK)h+='<div class="status"><div class="spin"></div>Načítám seznam služeb…</div>';
+    if(other.length)h+='<div class="sub">More services in this country</div>'+other.map(row).join("")}
+  if(!PK)h+='<div class="status"><div class="spin"></div>Loading services…</div>';
   document.getElementById("slist").innerHTML=h}
 document.getElementById("setbtn").addEventListener("click",()=>{const seen=seenNames(),o={};for(const r in seen)o[r]=[...seen[r]];
   const rent={CZ:new Set(),PL:new Set()};const addR=m=>{if(m.rent)for(const r of ["CZ","PL"])for(const n of m.rent[r]||[])rent[r].add(n)};
@@ -1028,8 +1028,8 @@ document.getElementById("ssave").addEventListener("click",()=>{SEL=draft&&draft.
   document.getElementById("settings").style.display="none";document.body.style.overflow="";fService=new Set();updGear();render();renderSearch()});
 function receive(w){Object.assign(ICONS,w.icons||{});weeks.push(w);loading=false;
   document.getElementById("status").innerHTML="";render();check()}
-function fail(msg){loading=false;document.getElementById("status").innerHTML='<div class="err">⚠️ '+esc(msg)+'</div><div class="chip" style="display:inline-block;margin-top:8px" onclick="more()">Zkusit znovu</div>'}
-function more(){if(loading||done)return;loading=true;document.getElementById("status").innerHTML='<div class="spin"></div>Načítám starší týden…';send({type:"more",offset:weeks.length})}
+function fail(msg){loading=false;document.getElementById("status").innerHTML='<div class="err">⚠️ '+esc(msg)+'</div><div class="chip" style="display:inline-block;margin-top:8px" onclick="more()">Try again</div>'}
+function more(){if(loading||done)return;loading=true;document.getElementById("status").innerHTML='<div class="spin"></div>Loading older week…';send({type:"more",offset:weeks.length})}
 function check(){const r=document.getElementById("sentinel").getBoundingClientRect();if(r.top<innerHeight+600)more()}
 addEventListener("scroll",check,{passive:true});
 </script></body></html>`;
@@ -1053,7 +1053,7 @@ async function runApp() {
   } catch (e) { console.error("4) JS stránky nefunguje: " + e); }
   // aktualizace na pozadí, aplikace se ukáže hned
   selfUpdate(true).then((upd) => {
-    if (upd) wv.evaluateJavaScript(`notice(${JSON.stringify("Nainstalována nová verze " + upd + ". Zavři a spusť znovu.")})`).catch(() => {});
+    if (upd) wv.evaluateJavaScript(`notice(${JSON.stringify("New version " + upd + " installed. Close and run again.")})`).catch(() => {});
   });
 
   const appWeeks = [];
@@ -1171,7 +1171,7 @@ if (config.runsInWidget) {
   } catch (e) {
     console.error(e);
     const a = new Alert();
-    a.title = "Chyba";
+    a.title = "Error";
     a.message = String(e.message || e);
     a.addAction("OK");
     await a.present();
