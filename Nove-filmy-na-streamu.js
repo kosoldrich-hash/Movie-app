@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.4.5";
+const VERSION = "1.5.0";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -475,14 +475,16 @@ function normalize(node) {
 }
 
 // Načte nové filmy pro jeden den a jednu "zemi" (CZ, PL, nebo CRC = Criterion US)
-async function fetchDay(region, date, lite) {
-  const key = `v7_${region}_${date}_${CONFIG.monetization.join("-")}` + (lite ? "_w" : "");
+async function fetchDay(region, date, lite, mon) {
+  mon = mon || CONFIG.monetization;
+  const vod = mon.includes("RENT") || mon.includes("BUY");
+  const key = `v7_${region}_${date}_${mon.join("-")}` + (lite ? "_w" : "");
   const isToday = date === ymd(new Date());
   const cached = cacheGet(key, isToday ? CONFIG.cacheHoursToday : null);
   if (cached) return cached;
 
   const country = region === "CRC" ? "US" : region;
-  const filter = { objectTypes: ["MOVIE"], monetizationTypes: CONFIG.monetization };
+  const filter = { objectTypes: ["MOVIE"], monetizationTypes: mon };
   if (region === "CRC") filter.packages = [await getCriterionShortName()];
 
   const out = [];
@@ -500,12 +502,12 @@ async function fetchDay(region, date, lite) {
       // JustWatch občas nevrátí, na které službě je film nový: vezmeme službu z aktuální nabídky,
       // a když ani ta není, film přeskočíme (dřív se ukazoval jako „Ostatní“)
       let service = pkg ? canon(pkg.clearName) : null;
-      if (!pkg) service = (movie.avail[region === "CRC" ? "US" : region] || [])[0] || null;
+      if (!pkg) service = ((vod ? movie.rent[region] : movie.avail[region === "CRC" ? "US" : region]) || [])[0] || null;
       if (!service) continue;
       if (region === "CRC" && !/criterion/i.test(service)) continue;
       const ic = iconUrl(pkg);
       if (ic && (!movie.icons[service] || pkg.clearName === service)) movie.icons[service] = ic;
-      out.push({ date, region, service, movie });
+      out.push({ date, region, service, movie, vod });
     }
     after = nt.pageInfo && nt.pageInfo.hasNextPage ? nt.pageInfo.endCursor : null;
   } while (after && !lite && out.length < CONFIG.maxPerDay);
@@ -528,10 +530,14 @@ async function pool(tasks, n) {
 async function getWeek(offset) {
   const w = weekDates(offset);
   const regions = [...CONFIG.regions, ...(CONFIG.criterion ? ["CRC"] : [])];
+  const prefs = loadPrefs();
   const tasks = [];
   const errors = [];
-  for (const r of regions) for (const d of w.dates)
+  // novinky podle volby v Moje služby: stream (předplatné) a/nebo video on demand (půjčení/koupě)
+  if (prefs.showStream !== false) for (const r of regions) for (const d of w.dates)
     tasks.push(() => fetchDay(r, d).catch((e) => { errors.push(`${r} ${d}: ${e.message}`); return []; }));
+  if (prefs.showVod) for (const r of CONFIG.regions) for (const d of w.dates)
+    tasks.push(() => fetchDay(r, d, false, ["RENT", "BUY"]).catch((e) => { errors.push(`VOD ${r} ${d}: ${e.message}`); return []; }));
   const all = (await pool(tasks, 4)).flat();
 
   // sloučit stejný film na stejné službě (např. Netflix CZ + PL)
@@ -541,9 +547,9 @@ async function getWeek(offset) {
     Object.assign(icons, e.movie.icons || {});
     if (CONFIG.onlyServices.length && !CONFIG.onlyServices.some((s) => e.service.toLowerCase().includes(s.toLowerCase()))) continue;
     const svc = e.region === "CRC" ? "Criterion Channel" : e.service;
-    const k = svc + "|" + e.movie.id;
+    const k = svc + "|" + (e.vod ? "$" : "") + "|" + e.movie.id;
     const reg = e.region === "CRC" ? "US" : e.region;
-    if (!map.has(k)) map.set(k, { service: svc, movie: e.movie, date: e.date, regions: [reg] });
+    if (!map.has(k)) map.set(k, { service: svc, vod: !!e.vod, movie: e.movie, date: e.date, regions: [reg] });
     else {
       const x = map.get(k);
       if (!x.regions.includes(reg)) x.regions.push(reg);
@@ -551,12 +557,13 @@ async function getWeek(offset) {
     }
   }
   const byService = {};
-  for (const x of map.values()) (byService[x.service] = byService[x.service] || []).push(x);
-  const groups = Object.keys(byService).map((service) => ({
-    service,
-    icon: icons[service] || null,
-    items: byService[service].sort((a, b) => b.date.localeCompare(a.date) || (b.movie.imdb || 0) - (a.movie.imdb || 0)),
-  })).sort((a, b) => b.items.length - a.items.length);
+  for (const x of map.values()) { const gk = (x.vod ? "$|" : "") + x.service; (byService[gk] = byService[gk] || []).push(x); }
+  const groups = Object.keys(byService).map((gk) => ({
+    service: gk.replace(/^\$\|/, ""),
+    vod: gk.startsWith("$|"),
+    icon: icons[gk.replace(/^\$\|/, "")] || null,
+    items: byService[gk].sort((a, b) => b.date.localeCompare(a.date) || (b.movie.imdb || 0) - (a.movie.imdb || 0)),
+  })).sort((a, b) => (a.vod - b.vod) || b.items.length - a.items.length);
 
   return { offset, start: w.start, end: w.end, groups, icons, errors };
 }
@@ -570,7 +577,7 @@ function compactItem(it) {
   const icons = {};
   for (const r of ["CZ", "PL", "US"]) for (const n of m.avail[r]) if (m.icons && m.icons[n]) icons[n] = m.icons[n];
   if (m.icons && m.icons[it.service]) icons[it.service] = m.icons[it.service];
-  return { service: it.service, date: it.date, regions: it.regions,
+  return { service: it.service, vod: !!it.vod, date: it.date, regions: it.regions,
     movie: { id: m.id, title: m.title, poster: m.poster, backdrop: m.backdrop, jw: m.jw, imdb: m.imdb, avail: m.avail, icons } };
 }
 function saveWidgetData(weeksList) {
@@ -860,11 +867,11 @@ function okRegion(it){
   if(!fRegion.size)return true;
   if(fRegion.has("CRC")&&it.service==="Criterion Channel")return true;
   return it.service!=="Criterion Channel"&&it.regions.some(r=>fRegion.has(r))}
-function okItem(it){return okRegion(it)&&okSvc(it.service)&&(!fService.size||fService.has(it.service))}
+function okItem(it){return (it.vod?SHOW_VOD:SHOW_STREAM)&&okRegion(it)&&okSvc(it.service)&&(!fService.size||fService.has(it.service))}
 function chips(){
   const R=[["ALL","Vše"],["CZ","🇨🇿 Česko"],["PL","🇵🇱 Polsko"],["CRC","🇺🇸 Criterion"]];
   document.getElementById("regions").innerHTML=R.map(([k,l])=>'<div class="chip'+((k==="ALL"?!fRegion.size:fRegion.has(k))?' on':'')+'" onclick="setR(\\''+k+'\\')">'+(k==="ALL"?'':(fRegion.has(k)?'☑︎ ':'☐ '))+l+'</div>').join("");
-  const cnt={};for(const w of weeks)for(const g of w.groups)for(const it of g.items)if(okRegion(it)&&okSvc(it.service))cnt[g.service]=(cnt[g.service]||0)+1;
+  const cnt={};for(const w of weeks)for(const g of w.groups)for(const it of g.items)if((it.vod?SHOW_VOD:SHOW_STREAM)&&okRegion(it)&&okSvc(it.service))cnt[g.service]=(cnt[g.service]||0)+1;
   const svcs=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
   document.getElementById("services").innerHTML=['<div class="chip'+(!fService.size?' on':'')+'" onclick="setS(\\'ALL\\')">Všechny služby</div>'].concat(svcs.map(s=>'<div class="chip'+(fService.has(s)?' on':'')+'" onclick="setS('+esc(JSON.stringify(s)).replace(/"/g,"&quot;")+')">'+(fService.has(s)?'☑︎ ':'☐ ')+(ICONS[s]?logo(s):'')+esc(s)+' <span style="opacity:.6">'+cnt[s]+'</span></div>')).join("")}
 function setR(k){if(k==="ALL")fRegion=new Set();else if(fRegion.has(k))fRegion.delete(k);else fRegion.add(k);render();renderSearch()}
@@ -875,7 +882,7 @@ function render(){
     h+='<div class="week"><h2>'+(w.offset===0?"Tento týden":w.offset===1?"Minulý týden":"Týden")+' · '+fmtD(w.start)+' – '+fmtD(w.end)+'</h2>';
     let any=false;
     for(const g of w.groups){const its=g.items.filter(okItem);if(!its.length)continue;any=true;
-      h+='<div class="svc">'+(ICONS[g.service]?logo(g.service):'')+esc(g.service)+' <span>· '+its.length+'</span></div>';
+      h+='<div class="svc">'+(g.vod?(ICONS[g.service]?vodLogo(g.service):'💲 '):(ICONS[g.service]?logo(g.service):''))+esc(g.service)+(g.vod?' <span>· 💲 půjčení/koupě</span>':'')+' <span>· '+its.length+'</span></div>';
       for(const it of its){const m=it.movie;movies[m.id]=m;
         h+='<div class="card" onclick="openM(\\''+m.id+'\\',\\''+esc(it.service)+'\\',\\''+it.date+'\\')"><img loading="lazy" src="'+esc(m.poster||"")+'"><div>'
         +'<div class="t">'+esc(m.title)+'</div>'
@@ -929,6 +936,7 @@ function renderSearch(){const r=lastSearch;if(!r)return;
 // ---- nastavení služeb
 let PK=null,draft=null;
 function updGear(){document.getElementById("setbtn").textContent=SEL?"⚙️ Moje služby ("+SEL.size+")":"⚙️ Moje služby"}
+function resetWeeks(){weeks.length=0;done=false;loading=true;document.getElementById("list").innerHTML="";document.getElementById("status").innerHTML='<div class="spin"></div>Načítám podle nového nastavení…'}
 function addIcons(ic){for(const n in ic)ICONS[n]=ic[n];if(weeks.length)render();renderSearch()}
 function setPrefs(p){SEL=p&&p.services?new Set(p.services):null;SHOW_STREAM=!p||p.showStream!==false;SHOW_VOD=!!(p&&p.showVod);updGear();if(weeks.length)render();renderSearch()}
 function packagesList(p){PK=p;for(const r in p)for(const x of p[r])if(x.icon&&!ICONS[x.name])ICONS[x.name]=x.icon;renderSettings()}
@@ -1020,7 +1028,9 @@ async function runApp() {
     else if (msg.type === "savePrefs") savePrefs({ ...loadPrefs(), services: msg.services });
     else if (msg.type === "settings") {
       const p = await showServicesWindow(msg.seen, msg.icons);
-      await wv.evaluateJavaScript(`setPrefs(${JSON.stringify(p)})`);
+      await wv.evaluateJavaScript(`setPrefs(${JSON.stringify(p)});resetWeeks()`);
+      appWeeks.length = 0;
+      await sendWeek(0);
     }
     else if (msg.type === "packages") {
       let pk;
