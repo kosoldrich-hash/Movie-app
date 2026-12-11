@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.4.1";
+const VERSION = "1.4.2";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -791,14 +791,14 @@ h1{font-size:22px;margin:0 0 8px}
 .search{width:100%;margin:0 0 8px;padding:9px 12px;border-radius:10px;border:1px solid #2a2735;background:var(--card);color:#fff;font-size:16px;outline:none}
 .search:focus{border-color:var(--acc)}
 #results{padding:4px 14px}
-.logo,.card img.logo{width:15px;height:15px;border-radius:3px;object-fit:contain;vertical-align:middle;margin-right:2px;flex:none;background:none}
+.logo,.card img.logo{width:20px;height:20px;border-radius:5px;object-fit:contain;vertical-align:middle;margin-right:2px;flex:none;background:none}
 .lbadge{display:inline-block;vertical-align:middle;font-size:9px;font-weight:700;background:#2a2735;color:#ddd;border-radius:4px;padding:2px 4px;margin-right:2px;max-width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .avl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:6px}
 .avl .g{display:flex;align-items:center;gap:2px}
 .avl .f{font-size:13px;margin-right:2px}
-.svc .logo{width:15px;height:15px;margin-right:5px}
+.svc .logo{width:20px;height:20px;margin-right:6px}
 #modal .av .s{display:inline-flex;align-items:center;margin:3px 10px 3px 0}
-#modal .av .s .logo{width:17px;height:17px;margin-right:5px}
+#modal .av .s .logo{width:22px;height:22px;margin-right:6px}
 .spin{width:22px;height:22px;border:3px solid #333;border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;margin:10px auto}
 @keyframes s{to{transform:rotate(360deg)}}
 #modal{position:fixed;inset:0;background:var(--bg);z-index:20;overflow-y:auto;display:none}
@@ -922,6 +922,7 @@ function renderSearch(){const r=lastSearch;if(!r)return;
 // ---- nastavení služeb
 let PK=null,draft=null;
 function updGear(){document.getElementById("setbtn").textContent=SEL?"⚙️ Moje služby ("+SEL.size+")":"⚙️ Moje služby"}
+function addIcons(ic){for(const n in ic)ICONS[n]=ic[n];if(weeks.length)render();renderSearch()}
 function setPrefs(p){SEL=p&&p.services?new Set(p.services):null;SHOW_STREAM=!p||p.showStream!==false;SHOW_VOD=!!(p&&p.showVod);updGear();if(weeks.length)render();renderSearch()}
 function packagesList(p){PK=p;for(const r in p)for(const x of p[r])if(x.icon&&!ICONS[x.name])ICONS[x.name]=x.icon;renderSettings()}
 function seenNames(){const s={CZ:new Set(),PL:new Set(),US:new Set()};const add=m=>{for(const r of ["CZ","PL","US"])for(const n of m.avail[r])s[r].add(n)};
@@ -993,7 +994,15 @@ async function runApp() {
       try { await wv.evaluateJavaScript(`fail(${JSON.stringify(String(e.message || e))})`); } catch (e2) { console.error(e2); }
     }
   }
+  const pkPromise = fetchPackages().catch(() => null);
   await sendWeek(0);
+  // ikony ze seznamu služeb (stejné jako v okně Moje služby) i pro karty filmů
+  const pk = await pkPromise;
+  if (pk) {
+    const ic = {};
+    for (const r in pk) for (const x of pk[r]) if (x.icon) ic[x.name] = x.icon;
+    try { await wv.evaluateJavaScript(`addIcons(${JSON.stringify(ic)})`); } catch (e) { console.warn(e); }
+  }
 
   while (open) {
     const raw = await Promise.race([wv.evaluateJavaScript("__next(completion)", true), presented]);
