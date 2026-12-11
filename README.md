@@ -5,7 +5,7 @@ službách v Česku 🇨🇿 a Polsku 🇵🇱 a navíc na Criterion Channel �
 Data jsou z JustWatch, žádný API klíč není potřeba.
 
 ## Instalace
-1. Otevři [Nove-filmy-na-streamu.js](https://raw.githubusercontent.com/kosoldrich-hash/Movie-app/main/Nove-filmy-na-streamu.js) v Safari, označ celý text a zkopíruj ho.
+1. Otevři [Nove-filmy-na-streamu.js](https://github.com/kosoldrich-hash/Movie-app/blob/main/Nove-filmy-na-streamu.js) v Safari, označ celý text a zkopíruj ho.
 2. Ve Scriptable vytvoř nový skript (+), vlož text a pojmenuj ho třeba „Nové filmy“.
 3. Spusť ho. Pro widget přidej na plochu widget Scriptable a vyber tento skript.
    Parametr widgetu (volitelně): `CZ`, `PL`, `CRC` nebo název služby, např. `Netflix`.

@@ -20,8 +20,9 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.1.2";
-const UPDATE_URL = "https://raw.githubusercontent.com/kosoldrich-hash/Movie-app/main/Nove-filmy-na-streamu.js";
+const VERSION = "1.1.3";
+// GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
+const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
 
 // ===================== NASTAVENÍ =====================
@@ -705,7 +706,8 @@ async function selfUpdate(force) {
   if (!force && fm.fileExists(stamp) && (Date.now() - fm.modificationDate(stamp).getTime()) / 36e5 < UPDATE_EVERY_HOURS) return null;
   fm.writeString(stamp, String(Date.now()));
   try {
-    const r = new Request(UPDATE_URL + "?t=" + Date.now());
+    const r = new Request(UPDATE_URL);
+    r.headers = { Accept: "application/vnd.github.raw", "User-Agent": "Scriptable" };
     r.timeoutInterval = 10;
     const code = await r.loadString();
     const m = code.match(/const VERSION = "([0-9.]+)"/);
