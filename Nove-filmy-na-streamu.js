@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.2.2";
+const VERSION = "1.2.3";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -183,7 +183,7 @@ function loadPrefs() {
 function savePrefs(p) { fm.writeString(PREFS_FILE, JSON.stringify(p)); }
 
 async function fetchPackages() {
-  const c = cacheGet("packages-v2", 24 * 7);
+  const c = cacheGet("packages-v3", 24 * 7);
   if (c) return c;
   const out = {};
   for (const country of ["CZ", "PL", "US"]) {
@@ -205,7 +205,7 @@ async function fetchPackages() {
     if (country === "US") list = list.filter((x) => /criterion/i.test(x.name));
     out[country] = list;
   }
-  if (out.CZ.length || out.PL.length) cacheSet("packages-v2", out);
+  if (out.CZ.length || out.PL.length) cacheSet("packages-v3", out);
   return out;
 }
 
@@ -342,9 +342,17 @@ function img(tpl, profile, format) {
 // Sloučení variant stejné služby (např. „SkyShowtime Amazon Channel“ → „SkyShowtime“)
 function canon(name) {
   if (!name) return name;
-  if (/^sky\s*showtime/i.test(name)) return "SkyShowtime";
-  if (/^amazon prime video/i.test(name)) return "Amazon Prime Video";
-  return name;
+  let n = String(name).trim();
+  // kanály objednané přes jinou platformu = stejná služba
+  n = n.replace(/\s+(amazon|apple tv|roku premium|prime video)\s+channels?$/i, "");
+  // varianty s reklamou / tarify
+  n = n.replace(/\s+(standard|basic|premium)?\s*with ads$/i, "");
+  n = n.replace(/\s+plus$/i, "+");
+  if (/^sky\s*showtime/i.test(n)) return "SkyShowtime";
+  if (/^amazon prime video/i.test(n)) return "Amazon Prime Video";
+  if (/^(hbo\s*)?max$/i.test(n)) return "HBO Max";
+  if (/^netflix/i.test(n)) return "Netflix";
+  return n;
 }
 function iconUrl(pkg) {
   return pkg && pkg.icon ? img(pkg.icon, "s100", "png") : null;
@@ -394,7 +402,7 @@ function normalize(node) {
 
 // Načte nové filmy pro jeden den a jednu "zemi" (CZ, PL, nebo CRC = Criterion US)
 async function fetchDay(region, date) {
-  const key = `v3_${region}_${date}_${CONFIG.monetization.join("-")}`;
+  const key = `v4_${region}_${date}_${CONFIG.monetization.join("-")}`;
   const isToday = date === ymd(new Date());
   const cached = cacheGet(key, isToday ? CONFIG.cacheHoursToday : null);
   if (cached) return cached;
