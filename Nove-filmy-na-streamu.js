@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.7.0";
+const VERSION = "1.7.1";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -137,10 +137,10 @@ const QUERY_MODES = [
 ];
 let queryMode = 0;
 
-async function gql(query, variables) {
+async function gql(query, variables, timeout) {
   const r = new Request(API);
   r.method = "POST";
-  r.timeoutInterval = 30;
+  r.timeoutInterval = timeout || 30;
   r.headers = {
     "Content-Type": "application/json",
     "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
@@ -378,7 +378,7 @@ async function searchMovies(q, opts) {
             const d = await gql(buildSearchQuery(field, icons), {
               country, language: CONFIG.language, first: browse ? 60 : 30, platform: "WEB",
               filter, cz: "CZ", pl: "PL", us: "US",
-            });
+            }, 12);
             for (const e of (d.res && d.res.edges) || []) {
               if (!e.node || e.node.__typename !== "Movie") continue;
               const m = normalize(e.node);
@@ -923,7 +923,7 @@ function browseFilters(){const codes=GENRE_LIST.filter(([en])=>fGenres.has(en)).
   startSearch("#filtry","Movies by filters",{browse:true,genres:codes,mon:curMon()})}
 function closeResults(){sq="";lastSearch=null;document.getElementById("q").value="";showResults(false)}
 function showResults(on){const R=document.getElementById("results"),L=document.getElementById("list"),S=document.getElementById("status"),SV=document.getElementById("services");
-  R.style.display=on?"":"none";L.style.display=on?"none":"";S.style.display=on?"none":"";SV.style.display=on?"none":""}
+  R.style.display=on?"":"none";L.style.display=on?"none":"";S.style.display=on?"none":"";SV.style.display=on?"none":"";if(!on)setTimeout(check,50)}
 function setMode(k){if(k==="S")SHOW_STREAM=!SHOW_STREAM;else SHOW_VOD=!SHOW_VOD;modeChips();
   send({type:"mode",showStream:SHOW_STREAM,showVod:SHOW_VOD});
   if(searching())renderSearch();else resetWeeks()}
@@ -1030,7 +1030,7 @@ function receive(w){Object.assign(ICONS,w.icons||{});weeks.push(w);loading=false
   document.getElementById("status").innerHTML="";render();check()}
 function fail(msg){loading=false;document.getElementById("status").innerHTML='<div class="err">⚠️ '+esc(msg)+'</div><div class="chip" style="display:inline-block;margin-top:8px" onclick="more()">Try again</div>'}
 function more(){if(loading||done)return;loading=true;document.getElementById("status").innerHTML='<div class="spin"></div>Loading older week…';send({type:"more",offset:weeks.length})}
-function check(){const r=document.getElementById("sentinel").getBoundingClientRect();if(r.top<innerHeight+600)more()}
+function check(){if(searching())return;const r=document.getElementById("sentinel").getBoundingClientRect();if(r.top<innerHeight+600)more()}
 addEventListener("scroll",check,{passive:true});
 </script></body></html>`;
 
@@ -1057,12 +1057,15 @@ async function runApp() {
   });
 
   const appWeeks = [];
+  let gen = 0;
   async function sendWeek(offset) {
+    const myGen = gen;
     try {
       console.log(`5) Načítám týden ${offset}…`);
       const wk = await getWeek(offset);
       if (offset <= 1) { appWeeks[offset] = wk; saveWidgetData(appWeeks.filter(Boolean)); }
       console.log(`6) Týden ${offset}: ${wk.groups.reduce((n, g) => n + g.items.length, 0)} filmů, chyby: ${wk.errors.length}` + (wk.errors.length ? " – " + wk.errors[0] : ""));
+      if (myGen !== gen) return; // nastavení se mezitím změnilo
       await wv.evaluateJavaScript(`receive(${JSON.stringify(wk)})`);
     } catch (e) {
       console.error(e);
@@ -1083,7 +1086,8 @@ async function runApp() {
     const raw = await Promise.race([wv.evaluateJavaScript("__next(completion)", true), presented]);
     if (!open || !raw) break;
     let msg; try { msg = JSON.parse(raw); } catch (e) { continue; }
-    if (msg.type === "more") await sendWeek(msg.offset);
+    // načítání týdnů běží na pozadí, aby neblokovalo hledání
+    if (msg.type === "more") sendWeek(msg.offset);
     else if (msg.type === "open") Safari.open(msg.url);
     else if (msg.type === "savePrefs") savePrefs({ ...loadPrefs(), services: msg.services });
     else if (msg.type === "mode") {
@@ -1092,14 +1096,14 @@ async function runApp() {
       if (p.showVod && p.services && !p.services.some((n) => STORE_RE.test(n))) p.services = p.services.concat(["Amazon Video", "Apple TV", "Google Play Movies", "Rakuten TV"]);
       savePrefs(p);
       await wv.evaluateJavaScript(`setPrefs(${JSON.stringify(p)});resetWeeks()`);
-      appWeeks.length = 0;
-      await sendWeek(0);
+      appWeeks.length = 0; gen++;
+      sendWeek(0);
     }
     else if (msg.type === "settings") {
       const p = await showServicesWindow(msg.seen, msg.icons);
       await wv.evaluateJavaScript(`setPrefs(${JSON.stringify(p)});resetWeeks()`);
-      appWeeks.length = 0;
-      await sendWeek(0);
+      appWeeks.length = 0; gen++;
+      sendWeek(0);
     }
     else if (msg.type === "packages") {
       let pk;
@@ -1107,10 +1111,17 @@ async function runApp() {
       await wv.evaluateJavaScript(`packagesList(${JSON.stringify(pk)})`);
     }
     else if (msg.type === "search") {
-      let r;
-      try { r = await searchMovies(msg.q, { browse: msg.browse, genres: msg.genres, mon: msg.mon }); }
-      catch (e) { r = { q: msg.q, items: [], error: String(e.message || e) }; }
-      await wv.evaluateJavaScript(`searchResults(${JSON.stringify(r)})`);
+      // hledání běží na pozadí s časovým limitem, aby se aplikace nezasekla
+      (async () => {
+        let r;
+        try {
+          r = await Promise.race([
+            searchMovies(msg.q, { browse: msg.browse, genres: msg.genres, mon: msg.mon }),
+            new Promise((_, rej) => Timer.schedule(20000, false, () => rej(new Error("Search timed out, try again")))),
+          ]);
+        } catch (e) { r = { q: msg.q, items: [], error: String(e.message || e) }; }
+        try { await wv.evaluateJavaScript(`searchResults(${JSON.stringify(r)})`); } catch (e) { console.error(e); }
+      })();
     }
   }
 }
