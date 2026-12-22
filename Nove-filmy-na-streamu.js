@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.7.1";
+const VERSION = "1.7.2";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -354,6 +354,7 @@ function buildSearchQuery(field, icons) {
   }
 }`;
 }
+let searchMode = null; // naposledy fungující varianta dotazu { field, icons }
 async function searchMovies(q, opts) {
   opts = opts || {};
   const browse = !!opts.browse;
@@ -361,38 +362,33 @@ async function searchMovies(q, opts) {
   const baseFilter = browse
     ? { objectTypes: ["MOVIE"], monetizationTypes: opts.mon && opts.mon.length ? opts.mon : CONFIG.monetization }
     : { searchQuery: q, objectTypes: ["MOVIE"] };
-  const variants = browse && opts.genres && opts.genres.length
+  const filters = browse && opts.genres && opts.genres.length
     ? [{ ...baseFilter, genres: opts.genres }, baseFilter] // záloha bez žánru, žánr se pak dofiltruje v aplikaci
     : [baseFilter];
-  let lastErr;
-  const icMap = {};
-  const seen = new Set();
-  const items = [];
-  for (const country of countries) {
-    let ok = false;
-    for (const filter of variants) {
-      for (const field of ["popularTitles", "searchTitles"]) {
-        for (const icons of [true, false]) {
-          if (ok) break;
-          try {
-            const d = await gql(buildSearchQuery(field, icons), {
-              country, language: CONFIG.language, first: browse ? 60 : 30, platform: "WEB",
-              filter, cz: "CZ", pl: "PL", us: "US",
-            }, 12);
-            for (const e of (d.res && d.res.edges) || []) {
-              if (!e.node || e.node.__typename !== "Movie") continue;
-              const m = normalize(e.node);
-              Object.assign(icMap, m.icons);
-              if (!seen.has(m.id)) { seen.add(m.id); items.push(m); }
-            }
-            ok = true;
-          } catch (e) { lastErr = e; console.warn(`Hledání (${field}) selhalo: ${e.message}`); }
-        }
-      }
-      if (ok) break;
+  const modes = [{ field: "popularTitles", icons: true }, { field: "popularTitles", icons: false }, { field: "searchTitles", icons: true }];
+  if (searchMode) modes.unshift(searchMode);
+  async function forCountry(country) {
+    let lastErr;
+    for (const filter of filters) for (const m of modes) {
+      try {
+        const d = await gql(buildSearchQuery(m.field, m.icons), {
+          country, language: CONFIG.language, first: browse ? 60 : 30, platform: "WEB",
+          filter, cz: "CZ", pl: "PL", us: "US",
+        }, 12);
+        searchMode = m;
+        return ((d.res && d.res.edges) || []).filter((e) => e.node && e.node.__typename === "Movie").map((e) => normalize(e.node));
+      } catch (e) { lastErr = e; console.warn(`Search ${country} (${m.field}) failed: ${e.message}`); }
     }
+    throw lastErr;
   }
-  if (!items.length && lastErr) throw lastErr;
+  // země paralelně, ať to netrvá dlouho
+  const res = await Promise.all(countries.map((c) => forCountry(c).then((x) => ({ ok: x }), (e) => ({ err: e }))));
+  const icMap = {}, seen = new Set(), items = [];
+  for (const r of res) for (const m of r.ok || []) {
+    Object.assign(icMap, m.icons);
+    if (!seen.has(m.id)) { seen.add(m.id); items.push(m); }
+  }
+  if (!items.length && res.every((r) => r.err)) throw res[0].err;
   return { q, items, icons: icMap };
 }
 
