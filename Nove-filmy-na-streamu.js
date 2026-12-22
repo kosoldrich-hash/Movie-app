@@ -20,7 +20,7 @@
  *   Stačí nahrát novou verzi do repozitáře a zvýšit VERSION.
  */
 
-const VERSION = "1.7.2";
+const VERSION = "1.7.3";
 // GitHub API (necachuje se jako raw.githubusercontent.com, takže nová verze je vidět hned)
 const UPDATE_URL = "https://api.github.com/repos/kosoldrich-hash/Movie-app/contents/Nove-filmy-na-streamu.js?ref=main";
 const UPDATE_EVERY_HOURS = 6;
@@ -896,7 +896,7 @@ function modeChips(){const M=[["S","📺 Stream",SHOW_STREAM],["V","💲 Video o
 // ---- filtry: žánr, IMDb, rok
 const GENRE_LIST=[["Action","Action","act"],["Comedy","Comedy","cmy"],["Drama","Drama","drm"],["Thriller","Thriller","trl"],["Horror","Horror","hrr"],["Sci-Fi","Sci-Fi","scf"],["Fantasy","Fantasy","fnt"],["Crime","Crime","crm"],["Romance","Romance","rma"],["Animation","Animation","ani"],["Documentary","Documentary","doc"],["Family","Family","fml"],["History","History","hst"],["War","War","war"],["Western","Western","wsn"],["Music","Music","msc"],["Sport","Sport","spt"],["European","European","eur"]];
 const GENRE_ALIAS={akce:"act",akcni:"act",action:"act",komedie:"cmy",comedy:"cmy",drama:"drm",thriller:"trl",horor:"hrr",horror:"hrr",scifi:"scf","sci-fi":"scf",fantasy:"fnt",krimi:"crm",crime:"crm",romanticky:"rma",romance:"rma",romanticke:"rma",animovany:"ani",animace:"ani",animation:"ani",dokument:"doc",dokumentarni:"doc",documentary:"doc",rodinny:"fml",family:"fml",historicky:"hst",history:"hst",valecny:"war",war:"war",western:"wsn",hudebni:"msc",music:"msc",sport:"spt",sportovni:"spt"};
-function genreCode(v){const k=v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g,"");return GENRE_ALIAS[k]||null}
+function genreCode(v){const k=v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\\s+/g,"");return GENRE_ALIAS[k]||null}
 let fGenres=new Set(),fImdb=0,fYear=0,fOpen=false;
 function okMovie(m){if(fGenres.size&&!m.genres.some(g=>fGenres.has(g)))return false;if(fImdb&&!((m.imdb||0)>=fImdb))return false;if(fYear&&!((m.year||0)>=fYear))return false;return true}
 function toggleFilters(){fOpen=!fOpen;renderFilters();modeChips()}
